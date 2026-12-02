@@ -31,6 +31,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+
+@Composable
+internal fun PlayerPortraitLayout(videoRequested: Boolean, scroll: androidx.compose.foundation.ScrollState,
+    bottomPadding: Dp, content: @Composable ColumnScope.() -> Unit) {
+    val headerHeight = WindowInsets.systemBars.asPaddingValues().calculateTopPadding() + 66.dp
+    Column(horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+            .fillMaxSize().padding(top = if (videoRequested) headerHeight else 0.dp)
+            .verticalScroll(scroll).padding(top = if (videoRequested) 0.dp else 72.dp, bottom = bottomPadding),
+        content = content)
+}
 
 @Composable
 internal fun KeepCanvasPlayerPortrait(enabled: Boolean) {

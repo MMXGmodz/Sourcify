@@ -209,6 +209,7 @@ import com.metrolist.music.utils.CoilBitmapLoader
 import com.metrolist.music.utils.NetworkConnectivityObserver
 import com.metrolist.music.utils.ScrobbleManager
 import com.metrolist.music.utils.SyncUtils
+import com.metrolist.music.soundcloud.metadata as toPlaybackMetadata
 import com.metrolist.music.utils.LocalAudioStore
 import com.metrolist.music.utils.getArtistSeparator
 import com.metrolist.music.utils.joinToArtistString
@@ -421,6 +422,7 @@ class MusicService :
     private var startupPrefs: Preferences? = null
 
     private val musicVideoStats = MusicVideoStats(::recordPlaybackTime)
+    private val soundCloudHistoryMetadata = android.util.LruCache<String, MediaMetadata>(100)
     private var statsCurrentWindowUid: Any? = null
     private val musicVideoSession = MusicVideoSession()
     val musicVideoState = musicVideoSession.state
@@ -452,7 +454,8 @@ class MusicService :
         val originalItem = musicVideoOriginalItem ?: player.currentMediaItem ?: return
         val metadata = originalItem.metadata ?: return
         val selection = MusicVideoSelectionStore(this).get(metadata.id)
-        if (metadata.isEpisode || (isLocalAudioMediaId(metadata.id) && selection == null)) {
+        if (metadata.isEpisode || com.metrolist.music.soundcloud.isSoundCloudId(metadata.id) ||
+            (isLocalAudioMediaId(metadata.id) && selection == null)) {
             if (reload) restoreMusicVideoAudio()
             return
         }
@@ -1067,7 +1070,7 @@ class MusicService :
                     Timber.tag(TAG).i("QUALITY CHANGED: $oldQuality -> $newQuality")
 
                     val mediaId = player.currentMediaItem?.mediaId ?: return@collect
-                    if (isLocalAudioMediaId(mediaId) || com.metrolist.music.utils.DownloadStorage.get(this@MusicService).record(mediaId) != null) return@collect
+                    if (isNonYouTubeMediaId(mediaId) || com.metrolist.music.utils.DownloadStorage.get(this@MusicService).record(mediaId) != null) return@collect
                     val currentPosition = player.currentPosition
                     val wasPlaying = player.isPlaying
                     val currentIndex = player.currentMediaItemIndex
@@ -1903,7 +1906,7 @@ class MusicService :
         mediaId: String,
         playbackData: InnerTubeXPlayer.PlaybackData? = null,
     ) {
-        if (isLocalAudioMediaId(mediaId)) return
+        if (isNonYouTubeMediaId(mediaId)) return
         val song = database.song(mediaId).first()
         val mediaMetadata =
             withContext(Dispatchers.Main) {
@@ -1997,7 +2000,7 @@ class MusicService :
      * No-op if already marked downloaded, or if the file's content length is unknown.
      */
     private suspend fun markCachedIfFullyDownloaded(mediaId: String) {
-        if (isLocalAudioMediaId(mediaId)) return
+        if (isNonYouTubeMediaId(mediaId)) return
         val song = database.song(mediaId).first() ?: return
         if (song.song.dateDownload != null || song.song.isDownloaded) return
         val contentLength =
@@ -2110,7 +2113,7 @@ class MusicService :
         }
 
         val currentMediaMetadata = player.currentMetadata ?: return
-        if (isLocalAudioMediaId(currentMediaMetadata.id)) return
+        if (isNonYouTubeMediaId(currentMediaMetadata.id)) return
 
         val currentIndex = player.currentMediaItemIndex
         val currentMediaId = currentMediaMetadata.id
@@ -2200,7 +2203,7 @@ class MusicService :
     }
 
     fun getAutomix(playlistId: String) {
-        if (isLocalAudioMediaId(player.currentMediaItem?.mediaId)) {
+        if (isNonYouTubeMediaId(player.currentMediaItem?.mediaId)) {
             automixItems.value = emptyList()
             return
         }
@@ -2363,7 +2366,7 @@ class MusicService :
         scope.launch {
             val songToToggle = currentSong.first()
             songToToggle?.let {
-                val isLocal = isLocalAudioMediaId(it.id)
+                val isLocal = isNonYouTubeMediaId(it.id)
                 val isInLibrary = it.song.inLibrary != null
                 val token = if (isInLibrary) it.song.libraryRemoveToken else it.song.libraryAddToken
 
@@ -2398,9 +2401,9 @@ class MusicService :
 
                 database.query {
                     update(song)
-                    if (!isLocalAudioMediaId(song.id)) syncUtils.likeSong(song)
+                    if (!isNonYouTubeMediaId(song.id)) syncUtils.likeSong(song)
 
-                    if (!isLocalAudioMediaId(song.id) &&
+                    if (!isNonYouTubeMediaId(song.id) &&
                         dataStore.get(AutoDownloadOnLikeKey, false) && song.liked
                     ) {
                         downloadUtil.download(song.id)
@@ -2758,7 +2761,7 @@ class MusicService :
         previousEpisodePosition = 0L
 
         val newMetadata = mediaItem?.metadata
-        if (isLocalAudioMediaId(mediaItem?.mediaId) && listenTogetherManager.isInRoom) {
+        if (isNonYouTubeMediaId(mediaItem?.mediaId) && listenTogetherManager.isInRoom) {
             listenTogetherManager.leaveRoom()
             android.widget.Toast.makeText(this, R.string.local_audio_network_notice, android.widget.Toast.LENGTH_LONG).show()
         }
@@ -2779,6 +2782,18 @@ class MusicService :
                 player.seekTo(previousMediaItemIndex, 0)
             }
         }
+        mediaItem?.metadata?.takeIf { com.metrolist.music.soundcloud.isSoundCloudId(it.id) }?.let { metadata ->
+            soundCloudHistoryMetadata.put(metadata.id, metadata)
+            scope.launch(Dispatchers.IO) {
+                com.metrolist.music.soundcloud.saveSoundCloudMetadata(database, metadata)
+                try {
+                    val detail = com.metrolist.music.soundcloud.SoundCloudRepository.get(this@MusicService).details(metadata.id)
+                    com.metrolist.music.soundcloud.saveSoundCloudMetadata(database,
+                        com.metrolist.music.utils.SongEditStore.apply(detail.track.toPlaybackMetadata()), detail.track.artistArtwork)
+                } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (_: Exception) { }
+            }
+        }
         previousMediaItemIndex = player.currentMediaItemIndex
         manualQueue.reconcile(manualQueueIds(), player.currentMediaItemIndex)
         if (player.shuffleModeEnabled) prioritizeManualQueue()
@@ -2793,12 +2808,12 @@ class MusicService :
         }
 
         // Skip if this change was triggered by Cast sync (to prevent loops)
-        if (isLocalAudioMediaId(mediaItem?.mediaId) && castConnectionHandler?.isCasting?.value == true) {
+        if (isNonYouTubeMediaId(mediaItem?.mediaId) && castConnectionHandler?.isCasting?.value == true) {
             castConnectionHandler?.disconnect()
         }
         if (castConnectionHandler?.isCasting?.value == true &&
             castConnectionHandler?.isSyncingFromCast != true &&
-            mediaItem != null && !isLocalAudioMediaId(mediaItem.mediaId)
+            mediaItem != null && !isNonYouTubeMediaId(mediaItem.mediaId)
         ) {
             val metadata = mediaItem.metadata
             if (metadata != null) {
@@ -2812,7 +2827,7 @@ class MusicService :
         }
 
         if (cachedAutoLoadMore &&
-            !isLocalAudioMediaId(mediaItem?.mediaId) &&
+            !isNonYouTubeMediaId(mediaItem?.mediaId) &&
             reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
             player.mediaItemCount - player.currentMediaItemIndex <= 5 &&
             currentQueue.hasNextPage() &&
@@ -2953,7 +2968,7 @@ class MusicService :
                 player.playWhenReady &&
                 player.currentPosition < INITIAL_BUFFER_RECOVERY_POSITION_MS &&
                 mediaId != null &&
-                !isLocalAudioMediaId(mediaId) &&
+                !isNonYouTubeMediaId(mediaId) &&
                 initialBufferRecoveryAttemptedMediaId != mediaId
 
         if (!shouldWatch) {
@@ -3282,7 +3297,7 @@ class MusicService :
             .w(error, "Player error occurred for $mediaId: errorCode=${error.errorCode}, message=${error.message}")
         reportException(error)
 
-        if (isLocalAudioMediaId(mediaId) || mediaId?.let { com.metrolist.music.utils.DownloadStorage.get(this).record(it) } != null) {
+        if (isNonYouTubeMediaId(mediaId) || mediaId?.let { com.metrolist.music.utils.DownloadStorage.get(this).record(it) } != null) {
             waitingForNetworkConnection.value = false
             retryJob?.cancel()
             stopOnError()
@@ -3810,7 +3825,7 @@ class MusicService :
         if (!discordRpcEnabled) return
 
         val songId = player.currentMetadata?.id
-        if (isLocalAudioMediaId(songId)) {
+        if (isNonYouTubeMediaId(songId)) {
             DiscordRpcManager.clear()
             return
         }
@@ -3857,7 +3872,7 @@ class MusicService :
     }
 
     private suspend fun updateDiscordRPC(song: Song, isPlaying: Boolean) {
-        if (isLocalAudioMediaId(song.id)) return
+        if (isNonYouTubeMediaId(song.id)) return
         if (!DiscordRpcManager.isReady()) {
             Timber.tag("DiscordSvc").w("updateDiscordRPC: skipping — not ready")
             return
@@ -4249,18 +4264,24 @@ class MusicService :
         }
     }
 
+    private fun isNonYouTubeMediaId(id: String?): Boolean =
+        isLocalAudioMediaId(id) || com.metrolist.music.soundcloud.isSoundCloudId(id)
+
     private fun createMediaSourceFactory(
         normalizationProcessor: VolumeNormalizationAudioProcessor,
         playerProvider: () -> ExoPlayer?,
     ) =
-        MusicVideoSourceFactory(
+        com.metrolist.music.soundcloud.SoundCloudSourceFactory(this, MusicVideoSourceFactory(
             DefaultMediaSourceFactory(
                 createDataSourceFactory(normalizationProcessor, playerProvider),
                 DefaultExtractorsFactory(),
             ),
             musicVideoStreams,
             ::createMusicVideoDataSource,
-        )
+        )) { id ->
+            currentStreamClient.value = "SoundCloud"
+            applyAudioNormalizationBeforePlayback(normalizationProcessor, playerProvider, id, null, null)
+        }
 
     private fun createRenderersFactory(
         normalizationProcessor: VolumeNormalizationAudioProcessor,
@@ -4349,6 +4370,7 @@ class MusicService :
             !dataStore.get(PauseListenHistoryKey, false)
         ) {
             database.query {
+                soundCloudHistoryMetadata.get(songId)?.let { insert(it) }
                 incrementTotalPlayTime(songId, playTimeMs)
                 try {
                     insert(
@@ -4363,7 +4385,7 @@ class MusicService :
             }
         }
 
-        if (!isLocalAudioMediaId(songId) && playTimeMs >= historyDurationMs) {
+        if (!isNonYouTubeMediaId(songId) && playTimeMs >= historyDurationMs) {
             scope.launch(Dispatchers.IO) {
                 val playbackUrl =
                     playbackUrlCache[cacheKey(songId)]
@@ -5076,7 +5098,7 @@ class MusicService :
      */
     suspend fun getStreamUrl(mediaId: String): String? =
         withContext(Dispatchers.IO) {
-            if (isLocalAudioMediaId(mediaId)) return@withContext null
+            if (isNonYouTubeMediaId(mediaId)) return@withContext null
             try {
                 val song = database.songEntity(mediaId)
                 val playbackData =

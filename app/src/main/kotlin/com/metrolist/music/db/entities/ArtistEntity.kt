@@ -46,6 +46,7 @@ data class ArtistEntity(
     )
 
     fun toggleLike() = localToggleLike().also {
+        if (com.metrolist.music.soundcloud.isSoundCloudArtistId(id)) return@also
         CoroutineScope(Dispatchers.IO).launch {
             val targetChannelId = channelId ?: YouTube.getChannelId(id)
             if (targetChannelId.isNotEmpty()) {

@@ -23,6 +23,12 @@ import com.metrolist.music.ui.menu.SongCanvasAction
 
 @Composable
 internal fun PlayerQuickActions(song: MediaMetadata, onDismiss: () -> Unit, onCanvasSettings: () -> Unit) {
+    if (com.metrolist.music.soundcloud.isSoundCloudId(song.id)) {
+        SongEditAction(song, onDismiss)
+        LyricsVisibilityAction(song.id)
+        com.metrolist.music.soundcloud.SoundCloudMenu(song, onDismiss)
+        return
+    }
     val database = LocalDatabase.current
     val downloads = LocalDownloadUtil.current
     val context = LocalContext.current

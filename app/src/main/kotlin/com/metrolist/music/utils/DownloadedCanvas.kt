@@ -31,16 +31,33 @@ internal suspend fun downloadCanvasClip(context: Context, source: CanvasVideoSou
     val work = File(context.cacheDir, "canvas-download-${UUID.randomUUID()}").apply { check(mkdirs()) }
     val original = File(work, "source.video")
     try {
+        if (source.uri.scheme in setOf("http", "https")) {
+            val policy = DownloadNetworkPolicy.get(context)
+            val canvasPolicy = CanvasNetworkPolicy.get(context)
+            val coroutine = kotlinx.coroutines.currentCoroutineContext()
+            val stream = source.stream?.let { CachedStreamUrl(source.uri.toString(), it.headers, it.clientName,
+                it.requireBoundedRange, it.rangeChunkSizeBytes, it.useRangeChunks) }
+            return CanvasRemoteDataSource(canvasDownloadFactory(context), source.uri, stream,
+                { policy.mayDownload() && canvasPolicy.mayLoadRemote() }, { coroutine.ensureActive() }).use { data ->
+                trimCanvasSource(source, work) { it.setDataSource(data) }
+            }
+        }
         copyCanvasSource(context, source, original)
-        return trimCanvasFile(source, original, work)
+        val result = trimCanvasSource(source, work) { it.setDataSource(original.absolutePath) }
+        original.delete()
+        return result
     } catch (error: Throwable) { work.deleteRecursively(); throw error }
 }
 
-private suspend fun copyCanvasSource(context: Context, source: CanvasVideoSource, file: File) {
+private fun canvasDownloadFactory(context: Context): DataSource.Factory {
     val client = OkHttpClient.Builder().proxy(YouTube.proxy)
         .proxyAuthenticator { _, response -> YouTube.proxyAuth?.let { response.request.newBuilder().header("Proxy-Authorization", it).build() } }
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()
-    val factory = DownloadNetworkPolicy.get(context).guard(CanvasNetworkPolicy.get(context).guard(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(client))))
+    return DownloadNetworkPolicy.get(context).guard(CanvasNetworkPolicy.get(context).guard(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(client))))
+}
+
+private suspend fun copyCanvasSource(context: Context, source: CanvasVideoSource, file: File) {
+    val factory = canvasDownloadFactory(context)
     val stream = source.stream?.let { CachedStreamUrl(source.uri.toString(), it.headers, it.clientName,
         it.requireBoundedRange, it.rangeChunkSizeBytes, it.useRangeChunks) }
     copyCanvasBytes(factory, source.uri, stream, file)
@@ -92,12 +109,12 @@ internal suspend fun copyCanvasBytes(factory: DataSource.Factory, uri: Uri, stre
     if (total == 0L) throw IOException("Empty Canvas source")
 }
 
-private suspend fun trimCanvasFile(source: CanvasVideoSource, original: File, work: File): DownloadedCanvas {
+private suspend fun trimCanvasSource(source: CanvasVideoSource, work: File, setSource: (MediaExtractor) -> Unit): DownloadedCanvas {
     val extractor = MediaExtractor()
     var muxer: MediaMuxer? = null
     var started = false
     try {
-        extractor.setDataSource(original.absolutePath)
+        setSource(extractor)
         val index = (0 until extractor.trackCount).firstOrNull {
             extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
         } ?: throw IOException("No Canvas video track")
@@ -140,7 +157,6 @@ private suspend fun trimCanvasFile(source: CanvasVideoSource, original: File, wo
         val start = (startUs - firstUs) / 1000
         val end = minOf((endUs - firstUs) / 1000, (lastUs - firstUs) / 1000 + 1)
         require(samples > 0 && end > start && output.length() in 1..8L * 1024 * 1024)
-        original.delete()
         return DownloadedCanvas(output, start, end)
     } finally {
         if (started) runCatching { muxer?.stop() }

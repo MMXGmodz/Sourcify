@@ -1783,7 +1783,8 @@ fun BottomSheetPlayer(
             true -> {
                 PlayerLandscapeLayout(
                     artwork = {
-                        if (musicVideoRequested) MusicVideoDisplay(playerConnection.service, Modifier.fillMaxSize())
+                        if (musicVideoRequested) MusicVideoDisplay(playerConnection.service,
+                            Modifier.fillMaxSize().padding(top = WindowInsets.systemBars.asPaddingValues().calculateTopPadding() + 66.dp))
                         else LandscapeBackground(landscapeBackground, songColor, isPlaying && state.isExpanded)
                     },
                     controls = { mediaMetadata?.let { controlsContent(it) } },
@@ -1795,15 +1796,7 @@ fun BottomSheetPlayer(
                     targetValue = if (isFullScreen) 0.dp else WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 16.dp,
                     label = "bottomPadding",
                 )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier =
-                        Modifier
-                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                            .fillMaxSize()
-                            .verticalScroll(playerScrollState)
-                            .padding(top = 72.dp, bottom = bottomPadding),
-                ) {
+                PlayerPortraitLayout(musicVideoRequested, playerScrollState, bottomPadding) {
                     PlayerMediaSlot(
                         videoRequested = musicVideoRequested,
                         videoAspectRatio = musicVideoState.aspectRatio,
@@ -1860,7 +1853,7 @@ fun BottomSheetPlayer(
                     }
                     Spacer(Modifier.height(16.dp))
                     mediaMetadata?.let { song ->
-                        com.metrolist.music.ui.screens.artist.PlayerConcertCard(
+                        if (!com.metrolist.music.soundcloud.isSoundCloudId(song.id)) com.metrolist.music.ui.screens.artist.PlayerConcertCard(
                             song = song,
                             enabled = state.isExpanded,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),

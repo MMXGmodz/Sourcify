@@ -58,7 +58,12 @@ internal class DownloadCompanionPreparer(
                 }
             }
         })
-        if (!hasDownloadInternet(context) || (!force && System.currentTimeMillis() - store.lastAttempt(id, wifiSync) < 86_400_000)) return@withContext true
+        val selectedCanvas = CanvasVideoStore(context).selection(id)
+        val needsCanvas = context.dataStore.get(CanvasEnabledKey, true) && CanvasVideoStore(context).isEnabled(id) &&
+            (selectedCanvas != null || context.dataStore.get(AutomaticCanvasKey, true)) &&
+            store.playbackSelection(id, selectedCanvas)?.uri?.scheme !in setOf("file", "content")
+        val retryAfter = if (needsCanvas) 15 * 60_000L else 86_400_000L
+        if (!hasDownloadInternet(context) || (!force && System.currentTimeMillis() - store.lastAttempt(id, wifiSync) < retryAfter)) return@withContext true
         val policy = DownloadNetworkPolicy.get(context)
         val allowed = if (wifiSync) policy.offlineSyncAllowed else policy.allowed
         if (!(if (wifiSync) policy.maySyncOfflineData() else policy.mayDownload())) return@withContext false

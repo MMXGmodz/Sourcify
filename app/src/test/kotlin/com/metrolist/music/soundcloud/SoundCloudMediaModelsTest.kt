@@ -1,0 +1,61 @@
+package com.metrolist.music.soundcloud
+
+import com.metrolist.innertube.pages.SearchSummaryPage
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = android.app.Application::class)
+class SoundCloudMediaModelsTest {
+    @Test fun smallCoversAndAvatarsBecomeOriginalsWithAnAvailableFallback() {
+        assertEquals("https://i1.sndcdn.com/artworks-123-original.jpg?x=1", soundCloudArtwork("https://i1.sndcdn.com/artworks-123-large.jpg?x=1"))
+        assertEquals("https://i1.sndcdn.com/artworks-123-t500x500.jpg", soundCloudArtwork("https://i1.sndcdn.com/artworks-123-original.jpg", false))
+        assertEquals("https://other.example/cover-large.jpg", soundCloudArtwork("https://other.example/cover-large.jpg"))
+        assertEquals("file:///local/cover.jpg", soundCloudArtwork("file:///local/cover.jpg"))
+    }
+
+    @Test fun trackArtistIdentityAndInfoUseSoundCloudNamespaces() {
+        val details = parseSoundCloudDetails(JSONObject("""{"id":42,"title":"Track","duration":180000,"description":"Description","genre":"Rap",
+            "playback_count":1234,"likes_count":50,"comment_count":3,"user":{"id":12,"username":"Artist","avatar_url":"https://i1.sndcdn.com/user-large.jpg"}}"""))
+        assertEquals("soundcloud:artist:12", details.track.metadata().artists.single().id)
+        assertEquals("soundcloud:42", details.track.id)
+        assertEquals("Description", details.description)
+        assertEquals(1234L, details.plays)
+        assertTrue(isSoundCloudArtistId(details.track.artistId))
+        assertFalse(isSoundCloudId(details.track.artistId))
+        assertFalse(isSoundCloudArtistId("soundcloud:artist:0"))
+    }
+
+    @Test fun commentsPreserveZeroTimestampsAndSkipMalformedEntries() {
+        val page = parseSoundCloudComments(JSONObject("""{"collection":[
+            {"id":1,"body":"First","timestamp":0,"user":{"id":12,"username":"Person"}},
+            {"id":2,"body":"Untimed","timestamp":null},
+            {"id":3,"body":"Negative","timestamp":-1},
+            {"id":4,"body":""},{"body":"No id"}
+        ],"next_href":"https://api-v2.soundcloud.com/tracks/42/comments?cursor=next"}"""))
+        assertEquals(listOf(1L, 2L, 3L), page.comments.map { it.id })
+        assertEquals(0L, page.comments.first().timestampMs)
+        assertNull(page.comments[1].timestampMs)
+        assertNull(page.comments[2].timestampMs)
+        assertEquals("Person", page.comments.first().author?.name)
+        assertNotNull(page.next)
+        assertThrows(SoundCloudException::class.java) {
+            parseSoundCloudComments(JSONObject("""{"collection":[],"next_href":"https://evil.test/"}"""))
+        }
+    }
+
+    @Test fun artistSearchShowsProfilesWithoutInventingYouTubeRadioEndpoints() {
+        val artists = parseSoundCloudArtists(JSONObject("""{"collection":[{"id":12,"username":"Artist","followers_count":40,"track_count":2}]}"""))
+        val item = artists.artists.single().toSearchItem()
+        assertEquals("soundcloud:artist:12", item.id)
+        assertNull(item.radioEndpoint)
+        assertNull(item.shuffleEndpoint)
+        val result = mergeSoundCloudSummary(SearchSummaryPage(emptyList()), emptyList(), listOf(item))!!
+        assertEquals("Artists", result.summaries.single().title)
+        assertEquals(item, result.summaries.single().items.single())
+    }
+}

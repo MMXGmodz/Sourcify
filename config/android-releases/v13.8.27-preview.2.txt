@@ -1,0 +1,13 @@
+SoundCloud ist jetzt in der offiziellen Sourcify-App integriert.
+
+• Gemeinsame Suche für YouTube Music und SoundCloud mit farbigen Quellenangaben.
+• SoundCloud-Anmeldung unter Einstellungen → Integrationen, Künstlerprofile und ähnliche Künstler.
+• SoundCloud-Songinformationen und Kommentare beim Herunterscrollen im Player.
+• Höher aufgelöste SoundCloud-Cover mit Rückfall auf verfügbare Bildgrößen.
+• SoundCloud-Wiedergaben in Hörverlauf und Streamingstatistik.
+• Heruntergeladene Canvas-Clips können auch bei mobilen Daten offline abgespielt werden. Der Datensparmodus bleibt für neue Downloads wirksam.
+• Player-Kopfzeile und Musikvideo überlagern sich nicht mehr.
+
+Dies ist eine Aktualisierung der offiziellen App (io.sourcify.player.uitest), keine separate SoundCloud-Test-App. Vorhandene App-Daten bleiben bei einer Installation über die bisherige App mit demselben Signierschlüssel erhalten. Die APK-Version bleibt gemäß Projektvorgabe bei 13.8.27; dieser aktualisierte Release trägt den Tag v13.8.27-preview.2.
+
+Validierung: Android-Build, vollständige Android-Unit-Tests und Prüfungen der Release-Paketierung. Keine Prüfung auf einem physischen Android-Gerät. Die Anmeldung über Google innerhalb des SoundCloud-Loginfensters hängt von der Freigabe durch den Anbieter ab und wurde nicht mit einem echten Konto geprüft.
