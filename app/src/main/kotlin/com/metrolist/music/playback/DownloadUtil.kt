@@ -457,7 +457,7 @@ constructor(
     fun download(song: SongItem) = download(song.toMediaMetadata())
 
     fun download(mediaMetadata: MediaMetadata) {
-        if (mediaMetadata.id.startsWith("local:")) return
+        if (mediaMetadata.id.startsWith("local:") || com.metrolist.music.soundcloud.isSoundCloudId(mediaMetadata.id)) return
         scope.launch {
             downloadPreparations.withPermit {
                 downloads.first { map -> map[mediaMetadata.id]?.state.let { it != Download.STATE_REMOVING && it != Download.STATE_RESTARTING } }
@@ -522,7 +522,7 @@ constructor(
     }
 
     fun download(songId: String) {
-        if (songId.startsWith("local:")) return
+        if (songId.startsWith("local:") || com.metrolist.music.soundcloud.isSoundCloudId(songId)) return
         scope.launch {
             database.getSongByIdBlocking(songId)?.let { song ->
                 download(song)
@@ -531,13 +531,13 @@ constructor(
     }
 
     fun requestCompanionDownload(id: String) {
-        if (id.startsWith("local:") || downloads.value[id]?.state != Download.STATE_COMPLETED) return
+        if (id.startsWith("local:") || com.metrolist.music.soundcloud.isSoundCloudId(id) || downloads.value[id]?.state != Download.STATE_COMPLETED) return
         companionForced.add(id)
         enqueueCompanions(id, true)
     }
 
     private fun enqueueCompanions(id: String, urgent: Boolean) {
-        if (id.startsWith("local:") || !companionPending.add(id)) return
+        if (id.startsWith("local:") || com.metrolist.music.soundcloud.isSoundCloudId(id) || !companionPending.add(id)) return
         if (urgent) companionQueue.addFirst(id) else companionQueue.addLast(id)
         updateExtraDownloads()
         companionSignal.trySend(Unit)

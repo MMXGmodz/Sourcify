@@ -55,6 +55,10 @@ fun ArtistMenu(
     coroutineScope: CoroutineScope,
     onDismiss: () -> Unit,
 ) {
+    if (com.metrolist.music.soundcloud.isSoundCloudArtistId(originalArtist.id)) {
+        com.metrolist.music.soundcloud.SoundCloudArtistMenu(originalArtist.id, originalArtist.title, originalArtist.thumbnailUrl, onDismiss)
+        return
+    }
     val context = LocalContext.current
     val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current ?: return

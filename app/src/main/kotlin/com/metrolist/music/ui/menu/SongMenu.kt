@@ -115,6 +115,10 @@ fun SongMenu(
 ) {
     var sharing by remember(originalSong.id) { mutableStateOf(false) }
     if (sharing) com.metrolist.music.ui.player.SongShareSheet(originalSong.toMediaMetadata(), onDismiss = { sharing = false })
+    if (com.metrolist.music.soundcloud.isSoundCloudId(originalSong.toMediaMetadata().id)) {
+        com.metrolist.music.soundcloud.SoundCloudMenu(originalSong.toMediaMetadata(), onDismiss)
+        return
+    }
     if (com.metrolist.music.utils.LocalAudioStore.isLocalId(originalSong.id)) {
         LocalAudioMenu(originalSong.toMediaMetadata(), onDismiss)
         return
