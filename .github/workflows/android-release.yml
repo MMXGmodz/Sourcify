@@ -35,8 +35,8 @@ jobs:
           RELEASE_VERSION="${RELEASE_TAG#v}"
           RELEASE_VERSION="${RELEASE_VERSION%%-preview.*}"
           RELEASE_NOTES="docs/releases/$RELEASE_VERSION.md"
-          if [ -f config/android-release-notes.txt ]; then
-            RELEASE_NOTES=config/android-release-notes.txt
+          if [ -f "config/android-releases/$RELEASE_TAG.txt" ]; then
+            RELEASE_NOTES="config/android-releases/$RELEASE_TAG.txt"
           fi
           test -f "$RELEASE_NOTES"
           echo "RELEASE_NOTES=$RELEASE_NOTES" >> "$GITHUB_ENV"
