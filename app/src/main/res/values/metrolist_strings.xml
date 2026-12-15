@@ -1182,7 +1182,7 @@
     <string name="audio_channels">Kanäle</string>
     <string name="audio_bit_depth">Bittiefe</string>
     <string name="canvas_wifi_only">Canvas und Videos nur im WLAN</string>
-    <string name="canvas_wifi_only_description">Online nur im ungetakteten WLAN oder Ethernet. Bereits lokal gespeicherte oder vollständig zwischengespeicherte Canvas-Dateien funktionieren auch unterwegs.</string>
+    <string name="canvas_wifi_only_description">Ein: Online-Canvas und Videos nur im ungetakteten WLAN oder Ethernet. Aus: Mobile Daten sind erlaubt, auch bei aktivem Datensparmodus. Heruntergeladene Inhalte bleiben offline verfügbar.</string>
     <string name="local_audio_network_notice">Lokale Dateien werden nicht über YouTube, Jam oder Cast geteilt.</string>
     <string name="sourcify_github">GitHub · MMXGmodz/Sourcify</string>
     <string name="sourcify_eq_start_song">Starte zuerst einen Song für den System-Equalizer.</string>
@@ -1453,7 +1453,7 @@
     <string name="sourcify_switch_to_audio">Zu Audio wechseln</string>
     <string name="sourcify_music_video_loading">Musikvideo wird geladen…</string>
     <string name="sourcify_music_video_unavailable">Kein passendes offizielles Musikvideo verfügbar. Audio läuft weiter.</string>
-    <string name="sourcify_music_video_restricted">Musikvideos benötigen ungetaktetes WLAN oder Ethernet. Offline, beim Übertragen oder im Online-Jam bleibt der Audiomodus aktiv.</string>
+    <string name="sourcify_music_video_restricted">Prüfe die Internetverbindung und die Option „Canvas und Videos nur im WLAN“ in den Datenspar-Einstellungen. Offline, beim Übertragen oder im Online-Jam bleibt der Audiomodus aktiv.</string>
     <string name="sourcify_music_video_failed">Musikvideo konnte nicht abgespielt werden. Audio läuft weiter.</string>
     <string name="s86_video_settings">Einstellungen für Videos</string>
     <string name="s86_video_quality">Videoqualität</string>
@@ -1523,7 +1523,7 @@
     <string name="playlist_cover_classic">Klassisches Quadrat</string>
     <string name="playlist_cover_dynamic">Dynamisch</string>
     <string name="data_saver">Datensparmodus</string>
-    <string name="data_saver_description">Verwendet niedrige Audioqualität über Mobilfunk und getaktete Netze. Online-Videos bleiben im ungetakteten WLAN oder Ethernet; gespeicherte Medien bleiben verfügbar.</string>
+    <string name="data_saver_description">Verwendet niedrige Audioqualität über Mobilfunk und getaktete Netze. Die Option „Canvas und Videos nur im WLAN“ steuert die mobilen Videodaten separat.</string>
     <string name="data_saver_download_note">Mobile Downloads sind standardmäßig aus. Deaktiviere zuerst den Datensparmodus, um sie zu erlauben. Hintergrunddownloads sind ebenfalls standardmäßig aus.</string>
     <string name="data_saver_quality_note">Bei aktivem Datensparmodus gilt unterwegs niedrige Audioqualität. Online-Videos sind ausschließlich im ungetakteten WLAN oder Ethernet verfügbar.</string>
     <string name="data_quality_storage">Daten, Qualität &amp; Speicher</string>

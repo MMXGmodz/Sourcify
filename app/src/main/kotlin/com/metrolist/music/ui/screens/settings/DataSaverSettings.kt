@@ -29,6 +29,7 @@ internal fun DataSaverPreferences() {
     val (enabled, setEnabled) = rememberPreference(DataSaverKey, true)
     val (mobile, setMobile) = rememberPreference(DownloadMobileAllowedKey, false)
     val (offlineWifi, setOfflineWifi) = rememberPreference(AutoOfflineDataWifiKey, false)
+    val (wifiOnly, setWifiOnly) = rememberPreference(CanvasWifiOnlyKey, true)
     val (background, setBackground) = rememberPreference(DownloadBackgroundAllowedKey, false)
     Material3SettingsGroup(items = listOf(Material3SettingsItem(
         icon = painterResource(R.drawable.wifi_proxy),
@@ -64,6 +65,8 @@ internal fun DataSaverPreferences() {
             icon = painterResource(R.drawable.wifi_proxy),
             title = { Text(stringResource(R.string.canvas_wifi_only)) },
             description = { Text(stringResource(R.string.canvas_wifi_only_description)) },
+            trailingContent = { Switch(wifiOnly, setWifiOnly) },
+            onClick = { setWifiOnly(!wifiOnly) },
         ),
     ))
 }

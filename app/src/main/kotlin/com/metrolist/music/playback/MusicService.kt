@@ -2018,45 +2018,48 @@ class MusicService :
         }
     }
 
+    private var playQueueJob: Job? = null
+
     fun playQueue(
         queue: Queue,
         playWhenReady: Boolean = true,
         restoringQueue: Boolean = false,
     ) {
         if (taskCleared) return
+        playQueueJob?.cancel()
         if (!playerInitialized.value) {
             Timber.tag(TAG).w("playQueue called before player initialization, queuing request")
-            scope.launch {
+            playQueueJob = scope.launch {
                 playerInitialized.first { it }
-                playQueue(queue, playWhenReady)
+                playQueue(queue, playWhenReady, restoringQueue)
             }
             return
         }
 
         if (!artistBlocksReady.isCompleted) {
-            scope.launch { artistBlocksReady.await(); playQueue(queue, playWhenReady, restoringQueue) }
+            playQueueJob = scope.launch { artistBlocksReady.await(); playQueue(queue, playWhenReady, restoringQueue) }
             return
         }
         manualQueue.clear()
         currentQueue = queue
         queueTitle = null
-        val persistShuffleAcrossQueues = dataStore.get(PersistentShuffleAcrossQueuesKey, false)
-        if (!persistShuffleAcrossQueues && !restoringQueue) {
-            player.shuffleModeEnabled = false
-        }
         originalQueueSize = 0
         if (queue.preloadItem != null) {
             player.setMediaItem(queue.preloadItem!!.toMediaItem())
             player.prepare()
             player.playWhenReady = playWhenReady
         }
-        scope.launch(SilentHandler) {
+        playQueueJob = scope.launch(SilentHandler) {
+            val preferences = withContext(Dispatchers.IO) { dataStore.data.first() }
+            if (preferences[PersistentShuffleAcrossQueuesKey] != true && !restoringQueue) {
+                player.shuffleModeEnabled = false
+            }
             val initialStatus =
                 withContext(Dispatchers.IO) {
                     queue
                         .getInitialStatus()
-                        .filterExplicit(dataStore.get(HideExplicitKey, false))
-                        .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
+                        .filterExplicit(preferences[HideExplicitKey] ?: false)
+                        .filterVideoSongs(preferences[HideVideoSongsKey] ?: false)
                 }
             if (queue.preloadItem != null && player.playbackState == STATE_IDLE) return@launch
             if (initialStatus.title != null) {

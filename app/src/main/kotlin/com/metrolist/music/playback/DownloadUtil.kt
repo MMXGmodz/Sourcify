@@ -156,6 +156,7 @@ constructor(
     private var artworkNetworkCallbackRegistered = false
 
     val downloads = MutableStateFlow<Map<String, Download>>(emptyMap())
+    private val downloadFlows = DownloadFlowCache(downloads)
 
     private val dataSourceFactory =
         ResolvingDataSource.Factory(
@@ -450,7 +451,7 @@ constructor(
         }.onFailure { Timber.tag(TAG).w("Could not watch connectivity for download artwork") }
     }
 
-    fun getDownload(songId: String): Flow<Download?> = downloads.map { it[songId] }
+    fun getDownload(songId: String): Flow<Download?> = downloadFlows.get(songId)
 
     fun download(song: Song) = download(song.toMediaMetadata())
 

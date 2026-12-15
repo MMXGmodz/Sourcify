@@ -12,10 +12,12 @@ import kotlinx.coroutines.flow.*
 internal fun allowRemoteCanvas(wifiOrEthernet: Boolean, metered: Boolean): Boolean =
     wifiOrEthernet && !metered
 
+internal fun remoteVideoAllowed(wifiOnly: Boolean, unmeteredLan: Boolean): Boolean = !wifiOnly || unmeteredLan
+
 internal data class CanvasNetworkProfile(val remoteAllowed: Boolean, val maxVideoHeight: Int)
 
 internal fun canvasNetworkProfile(prefs: Preferences, unmeteredLan: Boolean, mobileQuality: Boolean): CanvasNetworkProfile =
-    CanvasNetworkProfile(unmeteredLan, canvasVideoHeight(prefs, mobileQuality))
+    CanvasNetworkProfile(remoteVideoAllowed(prefs[com.metrolist.music.constants.CanvasWifiOnlyKey] != false, unmeteredLan), canvasVideoHeight(prefs, mobileQuality))
 
 internal class CanvasNetworkPolicy private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -32,7 +34,7 @@ internal class CanvasNetworkPolicy private constructor(private val context: Cont
     val remoteAllowed: StateFlow<Boolean> = profile.map { it.remoteAllowed }.distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, initialProfile.remoteAllowed)
 
-    fun mayLoadRemote(): Boolean = dataSaver.currentConnection().unmeteredLan
+    fun mayLoadRemote(): Boolean = dataSaver.mayStreamVideo()
 
     fun guard(upstream: DataSource.Factory): DataSource.Factory = guardedDownloadSource(upstream, ::mayLoadRemote)
 
