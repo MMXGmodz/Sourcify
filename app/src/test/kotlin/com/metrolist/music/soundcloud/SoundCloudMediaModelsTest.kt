@@ -11,6 +11,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = android.app.Application::class)
 class SoundCloudMediaModelsTest {
+    @Test fun artistSharingUsesTheProviderProfileLinkAndRejectsOtherDestinations() {
+        fun artist(link: String?) = parseSoundCloudArtist(JSONObject().put("id", 12).put("username", "Artist")
+            .put("permalink_url", link))!!
+        assertEquals("https://soundcloud.com/artist", artist("https://soundcloud.com/artist").shareUrl)
+        assertNull(artist(null).shareUrl)
+        listOf("https://evil.test/artist", "http://soundcloud.com/artist", "https://soundcloud.com.evil.test/artist",
+            "https://user:password@soundcloud.com/artist", "https://soundcloud.com:8443/artist").forEach {
+            assertNull(artist(it).shareUrl)
+        }
+    }
+
     @Test fun smallCoversAndAvatarsBecomeOriginalsWithAnAvailableFallback() {
         assertEquals("https://i1.sndcdn.com/artworks-123-original.jpg?x=1", soundCloudArtwork("https://i1.sndcdn.com/artworks-123-large.jpg?x=1"))
         assertEquals("https://i1.sndcdn.com/artworks-123-t500x500.jpg", soundCloudArtwork("https://i1.sndcdn.com/artworks-123-original.jpg", false))

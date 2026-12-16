@@ -18,7 +18,8 @@ internal fun soundCloudArtwork(url: String?, original: Boolean = true): String? 
 }
 
 internal data class SoundCloudArtist(val id: String, val name: String, val artwork: String?,
-    val biography: String = "", val followers: Long = 0, val tracks: Long = 0, val banner: String? = null)
+    val biography: String = "", val followers: Long = 0, val tracks: Long = 0, val banner: String? = null,
+    val shareUrl: String? = null)
 internal data class SoundCloudArtistPage(val artists: List<SoundCloudArtist>, val next: String?)
 internal data class SoundCloudDetails(val track: SoundCloudTrack, val description: String, val genre: String,
     val released: String, val plays: Long, val likes: Long, val commentCount: Long, val license: String)
@@ -31,10 +32,14 @@ internal fun parseSoundCloudArtist(json: JSONObject): SoundCloudArtist? {
     val name = json.optString("username").takeIf { it.isNotBlank() } ?: return null
     val visuals = json.optJSONObject("visuals")?.optJSONArray("visuals")
     val banner = visuals?.optJSONObject(0)?.optString("visual_url")?.takeIf { it.startsWith("https://") }
+    val shareUrl = json.optString("permalink_url").toHttpUrlOrNull()?.takeIf {
+        it.scheme == "https" && it.host == "soundcloud.com" && it.port == 443 &&
+            it.username.isEmpty() && it.password.isEmpty()
+    }?.toString()
     return SoundCloudArtist("soundcloud:artist:$id", name,
         soundCloudArtwork(json.optString("avatar_url").takeIf { it.startsWith("https://") }),
         json.optString("description").takeUnless { it == "null" }.orEmpty().take(64000),
-        json.optLong("followers_count").coerceAtLeast(0), json.optLong("track_count").coerceAtLeast(0), banner)
+        json.optLong("followers_count").coerceAtLeast(0), json.optLong("track_count").coerceAtLeast(0), banner, shareUrl)
 }
 
 internal fun soundCloudNext(json: JSONObject): String? = json.optString("next_href")
