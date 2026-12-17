@@ -4281,7 +4281,7 @@ class MusicService :
             ),
             musicVideoStreams,
             ::createMusicVideoDataSource,
-        )) { id ->
+        ), downloadCache) { id ->
             currentStreamClient.value = "SoundCloud"
             applyAudioNormalizationBeforePlayback(normalizationProcessor, playerProvider, id, null, null)
         }

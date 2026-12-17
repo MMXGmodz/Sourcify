@@ -10,6 +10,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.LocalDatabase
+import com.metrolist.music.LocalDownloadUtil
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
 import com.metrolist.music.extensions.toMediaItem
@@ -17,6 +18,9 @@ import com.metrolist.music.models.MediaMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadService
+import com.metrolist.music.playback.ExoDownloadService
 
 @Composable
 internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit) {
@@ -24,6 +28,9 @@ internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit) {
     val connection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val downloadUtil = LocalDownloadUtil.current
+    val download by remember(metadata.id) { downloadUtil.getDownload(metadata.id) }
+        .collectAsStateWithLifecycle(initialValue = null)
     val song by database.song(metadata.id).collectAsStateWithLifecycle(initialValue = null)
     var playlist by remember(metadata.id) { mutableStateOf(false) }
     var sharing by remember(metadata.id) { mutableStateOf(false) }
@@ -35,6 +42,21 @@ internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(metadata.title, style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.sc_title), color = SoundCloudOrange)
+        val downloading = download?.state in listOf(Download.STATE_QUEUED, Download.STATE_DOWNLOADING, Download.STATE_RESTARTING)
+        TextButton(enabled = download?.state != Download.STATE_REMOVING, onClick = {
+            if (downloading || download?.state == Download.STATE_COMPLETED) {
+                DownloadService.sendRemoveDownload(context, ExoDownloadService::class.java, metadata.id, false)
+            } else downloadUtil.download(metadata)
+        }) {
+            if (downloading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            else Icon(painterResource(if (download?.state == Download.STATE_COMPLETED) R.drawable.offline else R.drawable.download), null)
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(when {
+                downloading -> R.string.downloading
+                download?.state == Download.STATE_COMPLETED -> R.string.remove_download
+                else -> R.string.action_download
+            }))
+        }
         TextButton(onClick = { info = true }) {
             Icon(painterResource(R.drawable.info), null)
             Spacer(Modifier.width(12.dp))

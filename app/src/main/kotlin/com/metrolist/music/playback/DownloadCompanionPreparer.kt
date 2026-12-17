@@ -39,6 +39,10 @@ internal class DownloadCompanionPreparer(
 
     suspend fun prepare(id: String, force: Boolean, wifiSync: Boolean = false) = withContext(Dispatchers.IO) {
         val download = lookup(id)?.takeIf { it.state == Download.STATE_COMPLETED } ?: return@withContext true
+        if (com.metrolist.music.soundcloud.isSoundCloudId(id)) {
+            store.markAttempt(id, wifiSync)
+            return@withContext true
+        }
         val song = database.getSongByIdBlocking(id) ?: return@withContext true
         val metadata = song.toMediaMetadata()
         runOptionalDownloadTasks({
