@@ -18,9 +18,14 @@ internal fun DownloadExtrasAction(id: String) {
     val download by util.getDownload(id).collectAsStateWithLifecycle(initialValue = null)
     val pending by util.extraDownloads.collectAsStateWithLifecycle()
     if (download?.state != Download.STATE_COMPLETED) return
+    val soundcloud = com.metrolist.music.soundcloud.isSoundCloudId(id)
     Material3MenuGroup(listOf(Material3MenuItemData(
-        title = { Text(stringResource(R.string.sourcify_offline_extras)) },
-        description = { Text(stringResource(if (id in pending) R.string.sourcify_offline_extras_loading else R.string.sourcify_offline_extras_description)) },
+        title = { Text(stringResource(if (soundcloud) R.string.sc_offline_audio_file else R.string.sourcify_offline_extras)) },
+        description = { Text(stringResource(when {
+            id in pending -> R.string.sourcify_offline_extras_loading
+            soundcloud -> R.string.sc_offline_audio_file_description
+            else -> R.string.sourcify_offline_extras_description
+        })) },
         icon = { Icon(painterResource(R.drawable.offline), null) },
         onClick = { if (id !in pending) util.requestCompanionDownload(id) },
     )))

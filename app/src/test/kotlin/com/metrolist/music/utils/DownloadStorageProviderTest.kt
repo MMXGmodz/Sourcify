@@ -15,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.metrolist.music.playback.DownloadReadTrackingDataSourceFactory
 import com.metrolist.music.playback.SavedDownloadDataSourceFactory
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -70,6 +71,47 @@ class DownloadStorageProviderTest {
         assertNull(store.record("saved"))
         assertEquals(setOf("user-original"), provider.files.keys)
         assertTrue(provider.files.getValue("user-original").exists())
+    }
+
+    @Test fun soundCloudCompletionExportsAnActualMp3AndRemainsSeekableAfterPrivateCopyIsRemoved() = runBlocking {
+        val (storage, provider) = setup()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val id = "soundcloud:7900"
+        val source = temporary.newFile().apply {
+            writeBytes(java.util.Base64.getMimeDecoder().decode(this@DownloadStorageProviderTest.javaClass.getResourceAsStream("/audio/soundcloud/sample.mp3.base64")!!.readBytes()))
+        }
+        val audio = com.metrolist.music.soundcloud.SoundCloudAudioStore(temporary.newFolder())
+        val ready = audio.prepare(id, {}) { com.metrolist.music.soundcloud.remuxAudioFile(source, it) }
+        val original = ready.file.readBytes()
+        storage.plan(id)
+        val room = androidx.room.Room.inMemoryDatabaseBuilder(context, com.metrolist.music.db.InternalDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val database = com.metrolist.music.db.MusicDatabase(room)
+        val cache = androidx.media3.datasource.cache.SimpleCache(temporary.newFolder(),
+            androidx.media3.datasource.cache.NoOpCacheEvictor(), androidx.media3.database.StandaloneDatabaseProvider(context))
+        try {
+            database.insert(com.metrolist.music.models.MediaMetadata(id, "SC song", emptyList(), 1, null))
+            val request = androidx.media3.exoplayer.offline.DownloadRequest.Builder(id, android.net.Uri.parse(id)).build()
+            val completed = androidx.media3.exoplayer.offline.Download(request, androidx.media3.exoplayer.offline.Download.STATE_COMPLETED, 0, 0, ready.size, 0, 0)
+            DataSourceInputStream(com.metrolist.music.soundcloud.soundCloudFileDataSource(context, audio, storage).createDataSource(),
+                DataSpec.Builder().setUri(id).setKey(id).build()).use { playing ->
+                playing.open()
+                assertTrue(com.metrolist.music.playback.DownloadCompanionPreparer(context, database, cache, storage, audio) { completed }.prepare(id, false))
+                assertNotNull("Moving the file must preserve the copy still used by the player", audio.file(id))
+                assertArrayEquals(original, playing.readBytes())
+            }
+            assertTrue(storage.isReadable(id))
+            assertTrue(provider.files.values.any { it.name.endsWith(".mp3") })
+            assertNull("The public document replaces the redundant private copy", audio.file(id))
+            assertNotNull(audio.record(id))
+            val player = com.metrolist.music.soundcloud.soundCloudFileDataSource(context, audio, storage)
+            DataSourceInputStream(player.createDataSource(), DataSpec.Builder().setUri(id).setKey(id).setPosition(123).setLength(567).build()).use {
+                assertArrayEquals(original.copyOfRange(123, 690), it.readBytes())
+            }
+            kotlinx.coroutines.withTimeout(3000) { database.format(id).first { it != null } }
+            storage.remove(id); audio.remove(id)
+            assertEquals(setOf("user-original"), provider.files.keys)
+        } finally { cache.release(); room.close() }
     }
 
     @Test fun failedAndRemovedExportsDoNotRegisterIncompleteFilesOrDeleteOriginals() = runBlocking {

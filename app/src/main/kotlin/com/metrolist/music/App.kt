@@ -319,6 +319,7 @@ class App :
             .apply {
                 components {
                     add(DownloadArtworkInterceptor(DownloadArtworkStore.getInstance(filesDir)))
+                    add(com.metrolist.music.soundcloud.SoundCloudArtworkInterceptor())
                 }
                 crossfade(true)
                 allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)

@@ -36,6 +36,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -230,7 +231,7 @@ fun BottomSheetPlayer(
     val copiedArtistStr = stringResource(R.string.copied_artist)
     val bottomSheetPageState = LocalBottomSheetPageState.current
     val playerConnection = LocalPlayerConnection.current ?: return
-    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
     val lyricsAvailable = mediaMetadata?.let { EnsureSongLyrics(it) }
     val playbackShuffle by playerConnection.shuffleModeEnabled.collectAsStateWithLifecycle()
     val playerScrollState = rememberScrollState()
@@ -327,7 +328,7 @@ fun BottomSheetPlayer(
             }
         }
 
-    val isPlaying by playerConnection.isPlaying.collectAsState()
+    val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val isKeepScreenOn by rememberPreference(KeepScreenOn, false)
     val keepScreenOn = isPlaying && isKeepScreenOn
 
@@ -396,7 +397,7 @@ fun BottomSheetPlayer(
             useDarkTheme && pureBlack
         }
 
-    val playbackState by playerConnection.playbackState.collectAsState()
+    val playbackState by playerConnection.playbackState.collectAsStateWithLifecycle()
     val currentSong by playerConnection.currentSong.collectAsStateWithLifecycle(initialValue = null)
     val automix by playerConnection.service.automixItems.collectAsStateWithLifecycle()
     val repeatMode by playerConnection.repeatMode.collectAsStateWithLifecycle()
@@ -684,15 +685,18 @@ fun BottomSheetPlayer(
     // Position update - only for local playback
     // When casting, we use castPosition directly to avoid sync issues
     // Use isPlaying instead of playbackState to ensure continuous updates during playback
-    LaunchedEffect(isPlaying, isCasting) {
-        if (!isCasting && isPlaying) {
-            while (isActive) {
-                delay(100) // Update more frequently for smoother progress bar
-                if (sliderPosition == null) { // Only update if user isn't dragging
-                    position = playerConnection.player.currentPosition
-                    // Don't clobber a valid (metadata-derived) duration with 0/UNSET mid-resolve.
-                    playerConnection.player.duration.takeIf { it > 0 }?.let { duration = it }
-                }
+    val positionLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(isPlaying, isCasting, positionLifecycle) {
+        positionLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            if (!isCasting) {
+                do {
+                    if (sliderPosition == null) {
+                        position = playerConnection.player.currentPosition
+                        playerConnection.player.duration.takeIf { it > 0 }?.let { duration = it }
+                    }
+                    if (!isPlaying) break
+                    delay(100)
+                } while (isActive)
             }
         }
     }
@@ -770,7 +774,6 @@ fun BottomSheetPlayer(
             }
         }
 
-    val backgroundAlpha = state.progress.coerceIn(0f, 1f)
 
     BottomSheet(
         state = state,
@@ -780,7 +783,7 @@ fun BottomSheetPlayer(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .alpha(backgroundAlpha)
+                        .graphicsLayer { alpha = state.progress.coerceIn(0f, 1f) }
                         .background(if (showCanvas || playerBackground != PlayerBackgroundStyle.DEFAULT) Color.Black else bottomSheetBackgroundColor),
             ) {
                 if (!showCanvas) when (playerBackground) {
@@ -1380,7 +1383,7 @@ fun BottomSheetPlayer(
                     }
                     sliderState.value = sliderValue
                     com.metrolist.music.ui.component.DynamicSlider(
-                        amplitude = dynamicAmplitude * dynamicIntensity.coerceIn(0, 100) / 100f,
+                        amplitude = { dynamicAmplitude * dynamicIntensity.coerceIn(0, 100) / 100f },
                         color = songColor,
                         state = sliderState,
                         onValueChange = {
@@ -1783,7 +1786,8 @@ fun BottomSheetPlayer(
             true -> {
                 PlayerLandscapeLayout(
                     artwork = {
-                        if (musicVideoRequested) MusicVideoDisplay(playerConnection.service, Modifier.fillMaxSize())
+                        if (musicVideoRequested) MusicVideoDisplay(playerConnection.service,
+                            Modifier.fillMaxSize().padding(top = WindowInsets.systemBars.asPaddingValues().calculateTopPadding() + 66.dp))
                         else LandscapeBackground(landscapeBackground, songColor, isPlaying && state.isExpanded)
                     },
                     controls = { mediaMetadata?.let { controlsContent(it) } },
@@ -1795,15 +1799,7 @@ fun BottomSheetPlayer(
                     targetValue = if (isFullScreen) 0.dp else WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 16.dp,
                     label = "bottomPadding",
                 )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier =
-                        Modifier
-                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                            .fillMaxSize()
-                            .verticalScroll(playerScrollState)
-                            .padding(top = 72.dp, bottom = bottomPadding),
-                ) {
+                PlayerPortraitLayout(musicVideoRequested, playerScrollState, bottomPadding) {
                     PlayerMediaSlot(
                         videoRequested = musicVideoRequested,
                         videoAspectRatio = musicVideoState.aspectRatio,
@@ -1860,7 +1856,7 @@ fun BottomSheetPlayer(
                     }
                     Spacer(Modifier.height(16.dp))
                     mediaMetadata?.let { song ->
-                        com.metrolist.music.ui.screens.artist.PlayerConcertCard(
+                        if (!com.metrolist.music.soundcloud.isSoundCloudId(song.id)) com.metrolist.music.ui.screens.artist.PlayerConcertCard(
                             song = song,
                             enabled = state.isExpanded,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),

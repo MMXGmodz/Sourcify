@@ -57,6 +57,10 @@ constructor(
     @ApplicationContext private val context: Context,
     val database: MusicDatabase,
 ) : ViewModel() {
+    init {
+        viewModelScope.launch(Dispatchers.IO) { com.metrolist.music.soundcloud.repairSoundCloudHistory(context, database) }
+    }
+
     private val periodicMostPlaylistSyncMutex = Mutex()
     val selectedOption = MutableStateFlow(OptionStats.CONTINUOUS)
     val indexChips = MutableStateFlow(0)
@@ -126,7 +130,7 @@ constructor(
                             statToPeriod(selection, t - 1)
                         },
                     ).map { artists ->
-                        artists.filter { it.artist.isYouTubeArtist }
+                        artists
                     }
             }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 

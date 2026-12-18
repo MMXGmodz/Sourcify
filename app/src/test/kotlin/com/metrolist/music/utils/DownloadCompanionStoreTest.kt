@@ -71,13 +71,13 @@ class DownloadCompanionStoreTest {
         assertNull(store.info("removed"))
     }
 
-    @Test fun disablingAutomaticCanvasKeepsManualChoicesButHidesSavedAutomaticClips() {
+    @Test fun disablingRemoteAutomaticDiscoveryStillPlaysAnAlreadyDownloadedCanvas() {
         val store = DownloadCompanionStore(temporary.newFolder())
         store.retain("automatic")
         val clip = temporary.newFile().apply { writeBytes(byteArrayOf(1, 2, 3)) }
         store.saveCanvas("automatic", null, clip, 0, 1000)
         assertNotNull(store.playbackSelection("automatic", null))
-        assertNull(store.playbackSelection("automatic", null, automaticEnabled = false))
+        assertNotNull(store.playbackSelection("automatic", null, automaticEnabled = false))
         val manual = CanvasSelection(videoId = "abcdefghijk", startMs = 0, endMs = 1000)
         assertEquals(manual, store.playbackSelection("automatic", manual, automaticEnabled = false))
     }

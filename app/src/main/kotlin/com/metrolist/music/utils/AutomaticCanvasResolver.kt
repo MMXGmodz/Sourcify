@@ -90,7 +90,7 @@ internal class AutomaticCanvasResolver(
     private val mutex = Mutex()
 
     suspend fun resolve(song: MediaMetadata, maxVideoHeight: Int? = null, remoteAllowed: Boolean = true): CanvasVideoSource? = mutex.withLock {
-        if (song.isEpisode || LocalAudioStore.isLocalId(song.id)) return@withLock null
+        if (song.isEpisode || LocalAudioStore.isLocalId(song.id) || com.metrolist.music.soundcloud.isSoundCloudId(song.id)) return@withLock null
         if (!remoteAllowed) return@withLock recentSources.get(song.id)
         val selectedHeight = normalizedCanvasHeight(maxVideoHeight ?: videoHeight())
         val cacheKey = "${song.id}:$selectedHeight"

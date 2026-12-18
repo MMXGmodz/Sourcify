@@ -110,7 +110,7 @@ import com.metrolist.music.db.entities.Song
 import com.metrolist.music.extensions.fileNameAndSize
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.playback.ExoDownloadService
-import com.metrolist.music.playback.queues.ListQueue
+import com.metrolist.music.playback.queues.MappedListQueue
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.DraggableScrollbar
 import com.metrolist.music.ui.component.EmptyPlaceholder
@@ -500,7 +500,7 @@ private fun AutoPlaylistScreenContent(
         onBackLongClick = { navController.backToMain() },
         onSearch = { isSearching = true },
         onPlay = { songs?.takeIf { it.isNotEmpty() }?.let {
-            playerConnection.playQueue(ListQueue(title = playlist, items = it.map { song -> song.toMediaItem() }))
+            playerConnection.playQueue(MappedListQueue(title = playlist, items = it, toMediaItem = { song -> song.toMediaItem() }))
         } },
         modifier =
             Modifier
@@ -631,9 +631,10 @@ private fun AutoPlaylistScreenContent(
                                                 playerConnection.togglePlayPause()
                                             } else {
                                                 playerConnection.playQueue(
-                                                    ListQueue(
+                                                    MappedListQueue(
                                                         title = playlist,
-                                                        items = songs!!.map { it.toMediaItem() },
+                                                        items = songs!!,
+                                                        toMediaItem = { it.toMediaItem() },
                                                         startIndex = songs!!.indexOfFirst { it.id == song.id },
                                                     ),
                                                 )
@@ -970,9 +971,11 @@ private fun AutoPlaylistHeader(
             IconButton(
                 onClick = {
                     playerConnection.playQueue(
-                        ListQueue(
+                        MappedListQueue(
                             title = name,
-                            items = songs.shuffled().map { it.toMediaItem() },
+                            items = songs,
+                                shuffle = true,
+                                toMediaItem = { it.toMediaItem() },
                         ),
                     )
                 },
@@ -991,9 +994,10 @@ private fun AutoPlaylistHeader(
             Surface(
                 onClick = {
                     playerConnection.playQueue(
-                        ListQueue(
+                        MappedListQueue(
                             title = name,
-                            items = songs.map { it.toMediaItem() },
+                            items = songs,
+                            toMediaItem = { it.toMediaItem() },
                         ),
                     )
                 },

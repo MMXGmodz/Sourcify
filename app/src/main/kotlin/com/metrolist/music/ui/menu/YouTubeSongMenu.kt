@@ -100,6 +100,10 @@ fun YouTubeSongMenu(
     onDismiss: () -> Unit,
     onHistoryRemoved: () -> Unit = {}
 ) {
+    if (com.metrolist.music.soundcloud.isSoundCloudId(song.id)) {
+        com.metrolist.music.soundcloud.SoundCloudMenu(song.toMediaMetadata(), onDismiss)
+        return
+    }
     val navController = LocalNavController.current
     val context = LocalContext.current
     val database = LocalDatabase.current

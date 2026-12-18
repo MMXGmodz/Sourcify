@@ -121,6 +121,10 @@ interface DatabaseDao {
     @Query("SELECT * FROM artist WHERE id = :artistId LIMIT 1")
     suspend fun artistEntity(artistId: String): ArtistEntity?
 
+    @Transaction
+    @Query("SELECT * FROM song WHERE id LIKE 'soundcloud:%' AND NOT EXISTS (SELECT 1 FROM song_artist_map WHERE songId = song.id AND artistId LIKE 'soundcloud:artist:%') LIMIT 50")
+    suspend fun soundCloudSongsMissingArtists(): List<Song>
+
     @Query("SELECT * FROM artist WHERE bookmarkedAt IS NOT NULL ORDER BY name")
     suspend fun bookmarkedArtistEntitiesByNameAsc(): List<ArtistEntity>
 
@@ -852,7 +856,7 @@ interface DatabaseDao {
             ArtistSortType.PLAY_TIME -> artistsByPlayTimeAsc()
         }.map { artists ->
             artists
-                .filter { it.artist.isYouTubeArtist || it.artist.isLocal } // TODO: add ui to filter by local or remote or something idk
+                .filter { it.artist.isYouTubeArtist || it.artist.isLocal || com.metrolist.music.soundcloud.isSoundCloudArtistId(it.id) } // TODO: add ui to filter by local or remote or something idk
                 .reversed(descending)
         }
 
@@ -864,7 +868,7 @@ interface DatabaseDao {
             ArtistSortType.PLAY_TIME -> artistsBookmarkedByPlayTimeAsc()
         }.map { artists ->
             artists
-                .filter { it.artist.isYouTubeArtist || it.artist.isLocal } // TODO: add ui to filter by local or remote or something idk
+                .filter { it.artist.isYouTubeArtist || it.artist.isLocal || com.metrolist.music.soundcloud.isSoundCloudArtistId(it.id) } // TODO: add ui to filter by local or remote or something idk
                 .reversed(descending)
         }
 
@@ -1708,7 +1712,7 @@ interface DatabaseDao {
                 ArtistEntity(
                     id = artistId,
                     name = artist.name,
-                    channelId = artist.id,
+                    channelId = artist.id?.takeUnless { com.metrolist.music.soundcloud.isSoundCloudArtistId(it) },
                 )
             )
 
@@ -1804,7 +1808,7 @@ interface DatabaseDao {
                 ArtistEntity(
                     id = artistId,
                     name = artist.name,
-                    channelId = artist.id,
+                    channelId = artist.id?.takeUnless { com.metrolist.music.soundcloud.isSoundCloudArtistId(it) },
                 ),
             )
             insert(

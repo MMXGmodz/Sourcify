@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -94,9 +95,7 @@ import com.metrolist.music.constants.MiniPlayerHeight
 import com.metrolist.music.constants.NavigationBarHeight
 import com.metrolist.music.constants.PauseSearchHistoryKey
 import com.metrolist.music.db.entities.SearchHistory
-import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.models.toMediaMetadata
-import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.playback.queues.YouTubeQueue
 import com.metrolist.music.ui.component.ChipsRow
 import com.metrolist.music.ui.component.EmptyPlaceholder
@@ -215,13 +214,13 @@ fun OnlineSearchResult(
     val searchSummary = viewModel.summaryPage
     val itemsPage by remember(searchFilter) {
         derivedStateOf {
-            searchFilter?.value?.let {
-                viewModel.viewStateMap[it]
-            }
+            viewModel.filteredItemsPage(searchFilter)
         }
     }
+    val includesSoundCloud = searchFilter == null || searchFilter == FILTER_SONG || searchFilter == FILTER_ARTIST
+    val youtubeFailed = viewModel.failedYouTubeFilters[searchFilter?.value.orEmpty()] == true
 
-    LaunchedEffect(lazyListState) {
+    LaunchedEffect(lazyListState, searchFilter) {
         snapshotFlow {
             lazyListState.layoutInfo.visibleItemsInfo.any { it.key == "loading" }
         }.collect { shouldLoadMore ->
@@ -292,13 +291,20 @@ fun OnlineSearchResult(
                 },
             isPlaying = isPlaying,
             trailingContent = {
-                IconButton(
-                    onClick = longClick,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.more_vert),
-                        contentDescription = null,
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (item is SongItem || item is ArtistItem) Text(
+                        if ((com.metrolist.music.soundcloud.isSoundCloudId(item.id) || com.metrolist.music.soundcloud.isSoundCloudArtistId(item.id))) stringResource(R.string.sc_title) else stringResource(R.string.sc_youtube_music),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if ((com.metrolist.music.soundcloud.isSoundCloudId(item.id) || com.metrolist.music.soundcloud.isSoundCloudArtistId(item.id))) com.metrolist.music.soundcloud.SoundCloudOrange else com.metrolist.music.soundcloud.YouTubeMusicRed,
                     )
+                    IconButton(
+                        onClick = longClick,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.more_vert),
+                            contentDescription = null,
+                        )
+                    }
                 }
             },
             modifier =
@@ -311,17 +317,7 @@ fun OnlineSearchResult(
                                         playerConnection.togglePlayPause()
                                     } else {
                                         playerConnection.playQueue(
-                                            if (autoRadioQueue) {
-                                                YouTubeQueue(
-                                                    WatchEndpoint(videoId = item.id),
-                                                    item.toMediaMetadata(),
-                                                )
-                                            } else {
-                                                ListQueue(
-                                                    title = item.title,
-                                                    items = listOf(item.toMediaItem())
-                                                )
-                                            }
+                                            com.metrolist.music.soundcloud.searchSongQueue(item, autoRadioQueue)
                                         )
                                     }
                                 }
@@ -376,7 +372,7 @@ fun OnlineSearchResult(
             },
             placeholder = {
                 Text(
-                    text = stringResource(R.string.search_yt_music),
+                    text = stringResource(R.string.sc_search_all),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -505,7 +501,7 @@ fun OnlineSearchResult(
                             )
                         }
 
-                        if (searchSummary?.summaries?.isEmpty() == true) {
+                        if (searchSummary?.summaries?.isEmpty() == true && !viewModel.soundCloudLoading && viewModel.soundCloudError == null) {
                             item {
                                 EmptyPlaceholder(
                                     icon = R.drawable.search,
@@ -530,7 +526,7 @@ fun OnlineSearchResult(
                             }
                         }
 
-                        if (itemsPage?.items?.isEmpty() == true) {
+                        if (itemsPage?.items?.isEmpty() == true && (!includesSoundCloud || !viewModel.soundCloudLoading && viewModel.soundCloudError == null)) {
                             item {
                                 EmptyPlaceholder(
                                     icon = R.drawable.search,
@@ -540,7 +536,35 @@ fun OnlineSearchResult(
                         }
                     }
 
-                    if (searchFilter == null && searchSummary == null || searchFilter != null && itemsPage == null) {
+                    if (youtubeFailed) item(key = "youtube_error") {
+                        Text(stringResource(R.string.sc_youtube_error), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+
+                    if (includesSoundCloud) {
+                        if (viewModel.soundCloudLoading) item(key = "soundcloud_loading") {
+                            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                        }
+                        viewModel.soundCloudError?.let { failure -> item(key = "soundcloud_error") {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(com.metrolist.music.soundcloud.soundCloudError(failure), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                androidx.compose.material3.TextButton(onClick = {
+                                    viewModel.searchSoundCloud(more = viewModel.hasMoreSoundCloud)
+                                }) { Text(stringResource(R.string.sc_retry)) }
+                                if (failure == com.metrolist.music.soundcloud.SoundCloudFailure.AUTH || failure == com.metrolist.music.soundcloud.SoundCloudFailure.VERIFY) {
+                                    androidx.compose.material3.TextButton(onClick = { navController.navigate("settings/integrations/soundcloud") }) {
+                                        Text(stringResource(R.string.sc_manage))
+                                    }
+                                }
+                            }
+                        } }
+                        if (viewModel.hasMoreSoundCloud && !viewModel.soundCloudLoading && viewModel.soundCloudError == null) item(key = "soundcloud_more") {
+                            androidx.compose.material3.TextButton(onClick = { viewModel.searchSoundCloud(more = true) }, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(if (searchFilter == FILTER_ARTIST) R.string.sc_more_artists else R.string.sc_more_results))
+                            }
+                        }
+                    }
+
+                    if (!youtubeFailed && (searchFilter == null && searchSummary == null || searchFilter != null && itemsPage == null)) {
                         item {
                             ShimmerHost {
                                 repeat(8) {

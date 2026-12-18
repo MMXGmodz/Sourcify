@@ -8,3 +8,6 @@ Sourcify-specific player, Canvas, theming and discovery changes: 2026.
 Lato font: app/src/main/res/font/lato_bold.ttf
 Lato license: app/src/main/assets/lato-OFL.txt (SIL Open Font License 1.1).
 Other dependencies retain their respective licenses.
+
+SoundCloud integration inspired by Resona (savo-o/resona), GPL-3.0.
+Reference: https://github.com/savo-o/resona

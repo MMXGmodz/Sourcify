@@ -31,6 +31,8 @@ import com.metrolist.music.utils.get
 import com.metrolist.music.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.metrolist.music.soundcloud.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,8 +48,84 @@ constructor(
 ) : ViewModel() {
     val query = SearchRoutes.decodeQuery(savedStateHandle.get<String>("query").orEmpty())
     val filter = MutableStateFlow<YouTube.SearchFilter?>(null)
-    var summaryPage by mutableStateOf<SearchSummaryPage?>(null)
+    private var youtubeSummaryPage by mutableStateOf<SearchSummaryPage?>(null)
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
+
+    private var soundCloudTracks by mutableStateOf<List<SongItem>>(emptyList())
+    private var soundCloudNext by mutableStateOf<String?>(null)
+    private val soundCloudSeenPages = mutableSetOf<String>()
+    private var soundCloudTracksLoading by mutableStateOf(false)
+    private var soundCloudTracksError by mutableStateOf<SoundCloudFailure?>(null)
+    val failedYouTubeFilters = mutableStateMapOf<String, Boolean>()
+    private val loadingYouTubePages = mutableSetOf<String>()
+    private var hideExplicitSoundCloud by mutableStateOf(context.dataStore.get(HideExplicitKey, false))
+    private val visibleSoundCloudTracks get() = soundCloudTracks.filterExplicit(hideExplicitSoundCloud).filterIsInstance<SongItem>()
+    val summaryPage get() = mergeSoundCloudSummary(youtubeSummaryPage, visibleSoundCloudTracks, soundCloudArtists)
+    private var soundCloudArtists by mutableStateOf<List<com.metrolist.innertube.models.ArtistItem>>(emptyList())
+    private var soundCloudArtistNext by mutableStateOf<String?>(null)
+    private var soundCloudArtistsLoading by mutableStateOf(false)
+    private var soundCloudArtistsError by mutableStateOf<SoundCloudFailure?>(null)
+    private val artistPages = mutableSetOf<String>()
+    val soundCloudLoading get() = when (filter.value) {
+        YouTube.SearchFilter.FILTER_ARTIST -> soundCloudArtistsLoading
+        null -> soundCloudTracksLoading || soundCloudArtistsLoading
+        else -> soundCloudTracksLoading
+    }
+    internal val soundCloudError get() = when (filter.value) {
+        YouTube.SearchFilter.FILTER_ARTIST -> soundCloudArtistsError
+        null -> soundCloudTracksError ?: soundCloudArtistsError
+        else -> soundCloudTracksError
+    }
+    val hasMoreSoundCloud get() = if (filter.value == YouTube.SearchFilter.FILTER_ARTIST) soundCloudArtistNext != null else soundCloudNext != null
+
+    private fun searchSoundCloudArtists(more: Boolean = false) {
+        if (soundCloudArtistsLoading || query.isBlank()) return
+        val cursor = if (more) soundCloudArtistNext ?: return else null
+        soundCloudArtistsLoading = true; soundCloudArtistsError = null
+        viewModelScope.launch {
+            try {
+                val page = SoundCloudRepository.get(context).searchArtists(query, cursor)
+                soundCloudArtists = (if (more) soundCloudArtists + page.artists.map { it.toSearchItem() } else page.artists.map { it.toSearchItem() }).distinctBy { it.id }
+                cursor?.let(artistPages::add)
+                soundCloudArtistNext = page.next?.takeUnless { it in artistPages }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: SoundCloudException) { soundCloudArtistsError = failure.reason }
+            catch (_: Exception) { soundCloudArtistsError = SoundCloudFailure.NETWORK }
+            finally { soundCloudArtistsLoading = false }
+        }
+    }
+
+    fun filteredItemsPage(currentFilter: YouTube.SearchFilter?): ItemsPage? {
+        val page = currentFilter?.value?.let { viewStateMap[it] }
+        if (currentFilter != YouTube.SearchFilter.FILTER_SONG && currentFilter != YouTube.SearchFilter.FILTER_ARTIST) return page
+        val songs = if (currentFilter == YouTube.SearchFilter.FILTER_ARTIST) soundCloudArtists else visibleSoundCloudTracks
+        if (page == null && songs.isEmpty()) return null
+        return ItemsPage(mergeSoundCloudSongs(page?.items.orEmpty(), songs), page?.continuation)
+    }
+
+    fun searchSoundCloud(more: Boolean = false) {
+        if (filter.value == YouTube.SearchFilter.FILTER_ARTIST ||
+            !more && filter.value == null && soundCloudTracksError == null && soundCloudArtistsError != null) {
+            searchSoundCloudArtists(more); return
+        }
+        if (soundCloudTracksLoading || query.isBlank()) return
+        val next = if (more) soundCloudNext ?: return else null
+        soundCloudTracksLoading = true
+        soundCloudTracksError = null
+        viewModelScope.launch {
+            try {
+                val result = SoundCloudRepository.get(context).search(query, next)
+                hideExplicitSoundCloud = context.dataStore.get(HideExplicitKey, false)
+                val songs = result.tracks.map { it.metadata().toYTItem() }
+                soundCloudTracks = (if (more) soundCloudTracks + songs else songs).distinctBy { it.id }
+                next?.let { soundCloudSeenPages += it }
+                soundCloudNext = result.next?.takeUnless { it in soundCloudSeenPages }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: SoundCloudException) { soundCloudTracksError = error.reason }
+            catch (_: Exception) { soundCloudTracksError = SoundCloudFailure.NETWORK }
+            finally { soundCloudTracksLoading = false }
+        }
+    }
 
     private suspend fun resolveSearchMetadata(items: List<YTItem>): List<YTItem> =
         coroutineScope {
@@ -87,10 +165,11 @@ constructor(
         }
 
     private suspend fun loadSummaryPage() {
-        if (summaryPage == null) {
+        if (youtubeSummaryPage == null) {
             YouTube
                 .searchSummary(query, recordSearchHistory = !context.dataStore.get(PauseSearchHistoryKey, false))
                 .onSuccess { page ->
+                    failedYouTubeFilters[""] = false
                     val resolvedItems = resolveSearchMetadata(page.summaries.flatMap { it.items })
                     var offset = 0
                     val resolvedSummaries =
@@ -104,18 +183,21 @@ constructor(
                     val hideExplicit = context.dataStore.get(HideExplicitKey, false)
                     val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
                     val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
-                    summaryPage =
+                    youtubeSummaryPage =
                         resolvedPage
                             .filterExplicit(hideExplicit)
                             .filterVideoSongs(hideVideoSongs)
                             .filterYoutubeShorts(hideYoutubeShorts)
                 }.onFailure {
+                    failedYouTubeFilters[""] = true
                     reportException(it)
                 }
         }
     }
 
     init {
+        searchSoundCloud()
+        searchSoundCloudArtists()
         viewModelScope.launch {
             filter.collect { filter ->
                 if (filter == null) {
@@ -129,19 +211,21 @@ constructor(
                     // show the same results as the episodes section in the "All" filter.
                     if (viewStateMap[filter.value] == null) {
                         loadSummaryPage()
-                        summaryPage?.let { page ->
+                        youtubeSummaryPage?.let { page ->
                             val episodes = page.summaries
                                 .firstOrNull { it.title == "Episodes" }
                                 ?.items
                                 .orEmpty()
                             viewStateMap[filter.value] = ItemsPage(episodes, null)
                         }
+                        if (youtubeSummaryPage == null && failedYouTubeFilters[""] == true) failedYouTubeFilters[filter.value] = true
                     }
                 } else {
                     if (viewStateMap[filter.value] == null) {
                         YouTube
                             .search(query, filter, recordSearchHistory = !context.dataStore.get(PauseSearchHistoryKey, false))
                             .onSuccess { result ->
+                                failedYouTubeFilters[filter.value] = false
                                 val resolvedItems = resolveSearchMetadata(result.items)
                                 val hideExplicit = context.dataStore.get(HideExplicitKey, false)
                                 val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
@@ -156,6 +240,7 @@ constructor(
                                         result.continuation,
                                     )
                             }.onFailure {
+                                failedYouTubeFilters[filter.value] = true
                                 reportException(it)
                             }
                     }
@@ -167,26 +252,29 @@ constructor(
     fun loadMore() {
         val currentFilter = filter.value
         val filterValue = currentFilter?.value ?: return
+        if (!loadingYouTubePages.add(filterValue)) return
         viewModelScope.launch {
-            val viewState = viewStateMap[filterValue] ?: return@launch
-            val continuation = viewState.continuation ?: return@launch
-            val searchResult =
-                YouTube.searchContinuation(
-                    continuation,
-                    recordSearchHistory = !context.dataStore.get(PauseSearchHistoryKey, false),
-                ).getOrNull() ?: return@launch
-            val resolvedItems = resolveSearchMetadata(searchResult.items)
-            val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-            val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-            val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
-            val newItems = resolvedItems
-                .filterExplicit(hideExplicit)
-                .filterVideoSongs(hideVideoSongs)
-                .filterYoutubeShorts(hideYoutubeShorts)
-            viewStateMap[filterValue] = ItemsPage(
-                (viewState.items + newItems).distinctBy { it.id },
-                searchResult.continuation
-            )
+            try {
+                val viewState = viewStateMap[filterValue] ?: return@launch
+                val continuation = viewState.continuation ?: return@launch
+                val searchResult =
+                    YouTube.searchContinuation(
+                        continuation,
+                        recordSearchHistory = !context.dataStore.get(PauseSearchHistoryKey, false),
+                    ).getOrNull() ?: return@launch
+                val resolvedItems = resolveSearchMetadata(searchResult.items)
+                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+                val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+                val newItems = resolvedItems
+                    .filterExplicit(hideExplicit)
+                    .filterVideoSongs(hideVideoSongs)
+                    .filterYoutubeShorts(hideYoutubeShorts)
+                viewStateMap[filterValue] = ItemsPage(
+                    (viewState.items + newItems).distinctBy { it.id },
+                    searchResult.continuation
+                )
+            } finally { loadingYouTubePages.remove(filterValue) }
         }
     }
 }

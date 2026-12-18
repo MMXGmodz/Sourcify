@@ -115,7 +115,6 @@ internal class DownloadCompanionStore(private val directory: File) {
     }
 
     @Synchronized fun playbackSelection(id: String, manual: CanvasSelection?, automaticEnabled: Boolean = true): CanvasSelection? {
-        if (manual == null && !automaticEnabled) return null
         val json = readDownloadJson(File(folder(id), "canvas.json"), 4096) ?: return manual
         if (json.optString("selection") != selectionIdentity(manual)) return manual
         val name = json.optString("file").takeIf { it in setOf("canvas.mp4", "canvas.webm") } ?: return manual

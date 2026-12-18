@@ -10,7 +10,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.core.content.getSystemService
-import androidx.core.net.toUri
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -19,8 +18,8 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
-import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.SongItem
@@ -35,6 +34,11 @@ import com.metrolist.music.db.entities.SongEntity
 import com.metrolist.music.di.DownloadCache
 import com.metrolist.music.di.PlayerCache
 import com.metrolist.music.models.MediaMetadata
+import com.metrolist.music.soundcloud.isSoundCloudId
+import com.metrolist.music.soundcloud.songDownloadRequest
+import com.metrolist.music.soundcloud.soundCloudResolvingDataSource
+import com.metrolist.music.soundcloud.usesDirectDownloadSource
+import com.metrolist.music.soundcloud.SoundCloudRepository
 import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.utils.InnerTubeXPlayer
 import com.metrolist.music.utils.DownloadArtworkStore
@@ -118,6 +122,7 @@ constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val extraDownloadPolicy = DownloadNetworkPolicy.get(context)
     private val downloadPreparations = Semaphore(3)
+    private val failedSoundCloudRestart = Mutex()
     private val removalTasks = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private val companionStore = DownloadCompanionStore.get(context)
     private val companionMutex = Mutex()
@@ -156,6 +161,7 @@ constructor(
     private var artworkNetworkCallbackRegistered = false
 
     val downloads = MutableStateFlow<Map<String, Download>>(emptyMap())
+    private val downloadFlows = DownloadFlowCache(downloads)
 
     private val dataSourceFactory =
         ResolvingDataSource.Factory(
@@ -164,9 +170,14 @@ constructor(
                 .setCache(playerCache)
                 .setCacheWriteDataSinkFactory(null)
                 .setUpstreamDataSourceFactory(
-                    extraDownloadPolicy.guard(OkHttpDataSource.Factory(streamHttpClient)),
+                    soundCloudResolvingDataSource(extraDownloadPolicy.guard(OkHttpDataSource.Factory(streamHttpClient))) { id ->
+                        if (!extraDownloadPolicy.mayDownload()) throw IOException("Download paused by data/background settings")
+                        runBlocking(Dispatchers.IO) { SoundCloudRepository.get(context).resolve(id,
+                            com.metrolist.music.utils.DataSaverPolicy.get(context).audioQuality.value == AudioQuality.LOW) }
+                    },
                 ),
         ) { dataSpec ->
+            if (usesDirectDownloadSource(dataSpec)) return@Factory dataSpec
             val mediaId = dataSpec.key ?: error("No media id")
             val length = if (dataSpec.length >= 0) dataSpec.length else 1
 
@@ -293,14 +304,15 @@ constructor(
     val downloadNotificationHelper =
         DownloadNotificationHelper(context, ExoDownloadService.CHANNEL_ID)
 
+    private val downloaderFactory = com.metrolist.music.soundcloud.SoundCloudFileDownloaderFactory(context, databaseProvider, downloadCache, dataSourceFactory)
+    fun additionalStoredBytes(): Long = downloaderFactory.storedBytes()
+
     @OptIn(DelicateCoroutinesApi::class)
     val downloadManager: DownloadManager =
         DownloadManager(
             context,
-            databaseProvider,
-            downloadCache,
-            dataSourceFactory,
-            Executor(Runnable::run)
+            DefaultDownloadIndex(databaseProvider),
+            downloaderFactory,
         ).apply {
             maxParallelDownloads = 3
             setRequirements(Requirements(downloadNetworkRequirements(initialDownloadPolicy.first)))
@@ -450,7 +462,7 @@ constructor(
         }.onFailure { Timber.tag(TAG).w("Could not watch connectivity for download artwork") }
     }
 
-    fun getDownload(songId: String): Flow<Download?> = downloads.map { it[songId] }
+    fun getDownload(songId: String): Flow<Download?> = downloadFlows.get(songId)
 
     fun download(song: Song) = download(song.toMediaMetadata())
 
@@ -462,6 +474,13 @@ constructor(
             downloadPreparations.withPermit {
                 downloads.first { map -> map[mediaMetadata.id]?.state.let { it != Download.STATE_REMOVING && it != Download.STATE_RESTARTING } }
                 removalTasks[mediaMetadata.id]?.await()
+                if (isSoundCloudId(mediaMetadata.id)) failedSoundCloudRestart.withLock {
+                    if (downloads.value[mediaMetadata.id]?.state == Download.STATE_FAILED) {
+                        // Failed HLS manifests can contain expired segment URLs; remove them before resolving again.
+                        DownloadService.sendRemoveDownload(context, ExoDownloadService::class.java, mediaMetadata.id, false)
+                        downloads.first { mediaMetadata.id !in it }
+                    }
+                }
                 if (!shouldPrepareDownload(downloads.value[mediaMetadata.id]?.state)) {
                     artworkRepairs.trySend(Unit)
                     requestCompanionDownload(mediaMetadata.id)
@@ -500,12 +519,7 @@ constructor(
 
                 audioStorage.plan(mediaMetadata.id)
                 companionStore.retain(mediaMetadata.id)
-                val request =
-                    DownloadRequest
-                        .Builder(mediaMetadata.id, mediaMetadata.id.toUri())
-                        .setCustomCacheKey(mediaMetadata.id)
-                        .setData(mediaMetadata.title.toByteArray())
-                        .build()
+                val request = songDownloadRequest(mediaMetadata)
                 DownloadService.sendAddDownload(
                     context,
                     ExoDownloadService::class.java,
