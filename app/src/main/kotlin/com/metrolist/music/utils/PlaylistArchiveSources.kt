@@ -11,6 +11,10 @@ import com.metrolist.music.playback.DownloadUtil
 import java.io.FilterInputStream
 import java.io.IOException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 fun Song.toArchiveTrack() = PlaylistArchiveTrack(id, title, artists.joinToString("; ") { it.name }, song.duration)
 
@@ -41,6 +45,23 @@ internal suspend fun preparePlaylistArchive(
         }
         val download = downloads.downloadManager.downloadIndex.getDownload(track.id)
             ?.takeIf { it.state == Download.STATE_COMPLETED }
+        if (download != null && com.metrolist.music.soundcloud.isSoundCloudId(track.id)) {
+            val store = com.metrolist.music.soundcloud.SoundCloudAudioStore.get(context)
+            val audio = try { withContext(Dispatchers.IO) {
+                val cancellation = currentCoroutineContext()
+                val owned = {
+                    cancellation.ensureActive()
+                    if (downloads.downloadManager.downloadIndex.getDownload(track.id)?.state != Download.STATE_COMPLETED) throw IOException("Download was removed")
+                }
+                store.file(track.id) ?: store.prepare(track.id, owned) { output ->
+                    com.metrolist.music.soundcloud.remuxSoundCloudAudio(downloads.downloadCache, track.id, output, owned)
+                }
+            } } catch (_: IOException) { return@planPlaylistArchive null }
+            return@planPlaylistArchive ArchiveAudio(audio.size) {
+                DataSourceInputStream(com.metrolist.music.soundcloud.soundCloudFileDataSource(context, store).createDataSource(),
+                    DataSpec.Builder().setUri(track.id).setKey(track.id).setLength(audio.size).build())
+            }
+        }
         val length = download?.contentLength?.takeIf { it > 0 }
             ?: downloads.database.format(track.id).first()?.contentLength?.takeIf { it > 0 }
             ?: return@planPlaylistArchive null

@@ -57,6 +57,7 @@ internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit) {
                 else -> R.string.action_download
             }))
         }
+        com.metrolist.music.ui.menu.DownloadExtrasAction(metadata.id)
         TextButton(onClick = { info = true }) {
             Icon(painterResource(R.drawable.info), null)
             Spacer(Modifier.width(12.dp))

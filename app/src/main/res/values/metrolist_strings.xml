@@ -1644,4 +1644,6 @@
     <string name="sc_all_comments">View all comments</string>
     <string name="sc_more_artists">More SoundCloud artists</string>
     <string name="sc_youtube_music">YouTube Music</string>
+    <string name="sc_offline_audio_file">Offline audio file</string>
+    <string name="sc_offline_audio_file_description">Prepare the audio file for your download folder and playlist ZIP export.</string>
 </resources>

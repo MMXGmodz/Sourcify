@@ -18,6 +18,7 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadService
 import com.metrolist.innertube.YouTube
@@ -303,14 +304,15 @@ constructor(
     val downloadNotificationHelper =
         DownloadNotificationHelper(context, ExoDownloadService.CHANNEL_ID)
 
+    private val downloaderFactory = com.metrolist.music.soundcloud.SoundCloudFileDownloaderFactory(context, databaseProvider, downloadCache, dataSourceFactory)
+    fun additionalStoredBytes(): Long = downloaderFactory.storedBytes()
+
     @OptIn(DelicateCoroutinesApi::class)
     val downloadManager: DownloadManager =
         DownloadManager(
             context,
-            databaseProvider,
-            downloadCache,
-            dataSourceFactory,
-            Executor(Runnable::run)
+            DefaultDownloadIndex(databaseProvider),
+            downloaderFactory,
         ).apply {
             maxParallelDownloads = 3
             setRequirements(Requirements(downloadNetworkRequirements(initialDownloadPolicy.first)))
@@ -543,13 +545,13 @@ constructor(
     }
 
     fun requestCompanionDownload(id: String) {
-        if (id.startsWith("local:") || com.metrolist.music.soundcloud.isSoundCloudId(id) || downloads.value[id]?.state != Download.STATE_COMPLETED) return
+        if (id.startsWith("local:") || downloads.value[id]?.state != Download.STATE_COMPLETED) return
         companionForced.add(id)
         enqueueCompanions(id, true)
     }
 
     private fun enqueueCompanions(id: String, urgent: Boolean) {
-        if (id.startsWith("local:") || com.metrolist.music.soundcloud.isSoundCloudId(id) || !companionPending.add(id)) return
+        if (id.startsWith("local:") || !companionPending.add(id)) return
         if (urgent) companionQueue.addFirst(id) else companionQueue.addLast(id)
         updateExtraDownloads()
         companionSignal.trySend(Unit)
