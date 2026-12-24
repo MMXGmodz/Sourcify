@@ -133,19 +133,24 @@ private val sharedCanvasResolver by lazy { AutomaticCanvasResolver() }
 internal suspend fun resolveCanvasForDownload(song: MediaMetadata): CanvasVideoSource? = sharedCanvasResolver.resolve(song)
 
 @Composable
-internal fun rememberAutomaticCanvas(song: MediaMetadata?, enabled: Boolean): CanvasVideoSource? {
-    val resolver = sharedCanvasResolver
+internal fun rememberAutomaticCanvas(
+    song: MediaMetadata?,
+    enabled: Boolean,
+    resolver: AutomaticCanvasResolver = sharedCanvasResolver,
+): CanvasVideoSource? {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val profile by CanvasNetworkPolicy.get(LocalContext.current).profile.collectAsStateWithLifecycle()
-    val active = enabled && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val result by produceState<Triple<String, CanvasNetworkProfile, CanvasVideoSource?>?>(null, song?.id, active, profile) {
-        value = null
-        if (song != null && active) {
+    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    // Keep the source while paused: dropping it releases and rebuilds the video player on the main
+    // thread at every app switch. Resolving again on resume still replaces expired stream URLs.
+    val result by produceState<Triple<String, CanvasNetworkProfile, CanvasVideoSource?>?>(null, song?.id, enabled, resumed, profile) {
+        if (song == null || !enabled) value = null
+        else if (resumed) {
             val source = withContext(Dispatchers.IO) { resolver.resolve(song, profile.maxVideoHeight, profile.remoteAllowed) }
             value = Triple(song.id, profile, source)
         }
     }
-    return result?.takeIf { active && it.first == song?.id && it.second == profile }?.third
+    return result?.takeIf { enabled && it.first == song?.id && it.second == profile }?.third
 }
 
 @Composable
@@ -154,10 +159,10 @@ internal fun rememberSelectedCanvas(selection: CanvasSelection?, enabled: Boolea
     val profile by CanvasNetworkPolicy.get(LocalContext.current).profile.collectAsStateWithLifecycle()
     val ownVideo = selection?.uri?.scheme in listOf("content", "file")
     val requestProfile = profile.takeUnless { ownVideo }
-    val active = enabled && state.isAtLeast(Lifecycle.State.RESUMED)
-    val source by produceState<Triple<CanvasSelection, CanvasNetworkProfile?, CanvasVideoSource?>?>(null, selection, active, requestProfile) {
-        value = null
-        if (active && selection != null) {
+    val resumed = state.isAtLeast(Lifecycle.State.RESUMED)
+    val source by produceState<Triple<CanvasSelection, CanvasNetworkProfile?, CanvasVideoSource?>?>(null, selection, enabled, resumed, requestProfile) {
+        if (selection == null || !enabled) value = null
+        else if (resumed) {
             val resolved = if (selection.uri != null) CanvasVideoSource(selection.uri, selection.startMs, selection.endMs)
             else withContext(Dispatchers.IO) {
                 try {
@@ -168,7 +173,7 @@ internal fun rememberSelectedCanvas(selection: CanvasSelection?, enabled: Boolea
             value = Triple(selection, requestProfile, resolved)
         }
     }
-    return source?.takeIf { active && it.first == selection && it.second == requestProfile }?.third
+    return source?.takeIf { enabled && it.first == selection && it.second == requestProfile }?.third
 }
 
 private val manualCanvasResolver by lazy { AutomaticCanvasResolver(search = { emptyList() }) }
