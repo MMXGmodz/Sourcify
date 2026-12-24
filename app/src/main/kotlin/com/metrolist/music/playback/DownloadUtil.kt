@@ -7,10 +7,8 @@ package com.metrolist.music.playback
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
+import android.os.SystemClock
 import androidx.core.content.getSystemService
-import androidx.core.net.toUri
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -19,8 +17,8 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
-import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.SongItem
@@ -35,6 +33,11 @@ import com.metrolist.music.db.entities.SongEntity
 import com.metrolist.music.di.DownloadCache
 import com.metrolist.music.di.PlayerCache
 import com.metrolist.music.models.MediaMetadata
+import com.metrolist.music.soundcloud.isSoundCloudId
+import com.metrolist.music.soundcloud.songDownloadRequest
+import com.metrolist.music.soundcloud.soundCloudResolvingDataSource
+import com.metrolist.music.soundcloud.usesDirectDownloadSource
+import com.metrolist.music.soundcloud.SoundCloudRepository
 import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.utils.InnerTubeXPlayer
 import com.metrolist.music.utils.DownloadArtworkStore
@@ -45,8 +48,6 @@ import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.DownloadNetworkPolicy
 import com.metrolist.music.utils.downloadNetworkRequirements
 import com.metrolist.music.utils.downloadPolicyStopReason
-import com.metrolist.music.constants.DownloadMobileAllowedKey
-import com.metrolist.music.constants.DownloadBackgroundAllowedKey
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.exoplayer.scheduler.Requirements
@@ -59,6 +60,7 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -96,9 +98,8 @@ constructor(
 ) {
     private val TAG = "DownloadUtil"
     private val connectivityManager = context.getSystemService<ConnectivityManager>()!!
-    private val initialDownloadPolicy = runBlocking(Dispatchers.IO) {
-        context.dataStore.data.first().let { com.metrolist.music.utils.mobileDownloadsAllowed(it) to com.metrolist.music.utils.backgroundDownloadsAllowed(it) }
-    }
+    private val extraDownloadPolicy = DownloadNetworkPolicy.get(context)
+    private val initialDownloadPolicy = extraDownloadPolicy.currentRules()
     @Volatile private var backgroundAllowed = initialDownloadPolicy.second
     @Volatile private var appForeground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     private val audioQuality by enumPreference(context, AudioQualityKey, AudioQuality.AUTO)
@@ -116,8 +117,8 @@ constructor(
             .build()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val extraDownloadPolicy = DownloadNetworkPolicy.get(context)
     private val downloadPreparations = Semaphore(3)
+    private val failedSoundCloudRestart = Mutex()
     private val removalTasks = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private val companionStore = DownloadCompanionStore.get(context)
     private val companionMutex = Mutex()
@@ -128,7 +129,8 @@ constructor(
     private val companionQueue = java.util.concurrent.ConcurrentLinkedDeque<String>()
     private val companionPending = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val companionForced = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    val extraDownloads = MutableStateFlow<Set<String>>(emptySet())
+    private val deferredCompanions = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val extraChanges = MutableStateFlow(0L)
     private val artworkStore = DownloadArtworkStore.getInstance(context.filesDir)
     private val artworkRequests = Semaphore(2)
     private val artworkRepairs = Channel<Unit>(Channel.CONFLATED)
@@ -137,25 +139,8 @@ constructor(
         .readTimeout(10, TimeUnit.SECONDS)
         .callTimeout(20, TimeUnit.SECONDS)
         .build()
-    private val artworkNetworkCallback = object : ConnectivityManager.NetworkCallback() {
-        private var wasValidated = false
-
-        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            if (validated && !wasValidated) {
-                artworkRepairs.trySend(Unit)
-                downloads.value.values.filter { it.state == Download.STATE_COMPLETED }.forEach { enqueueCompanions(it.request.id, false) }
-            }
-            wasValidated = validated
-        }
-
-        override fun onLost(network: Network) {
-            wasValidated = false
-        }
-    }
-    private var artworkNetworkCallbackRegistered = false
-
     val downloads = MutableStateFlow<Map<String, Download>>(emptyMap())
+    private val downloadFlows = DownloadFlowCache(downloads)
 
     private val dataSourceFactory =
         ResolvingDataSource.Factory(
@@ -164,9 +149,14 @@ constructor(
                 .setCache(playerCache)
                 .setCacheWriteDataSinkFactory(null)
                 .setUpstreamDataSourceFactory(
-                    extraDownloadPolicy.guard(OkHttpDataSource.Factory(streamHttpClient)),
+                    soundCloudResolvingDataSource(extraDownloadPolicy.guard(OkHttpDataSource.Factory(streamHttpClient))) { id ->
+                        if (!extraDownloadPolicy.mayDownload()) throw IOException("Download paused by data/background settings")
+                        runBlocking(Dispatchers.IO) { SoundCloudRepository.get(context).resolve(id,
+                            com.metrolist.music.utils.DataSaverPolicy.get(context).audioQuality.value == AudioQuality.LOW) }
+                    },
                 ),
         ) { dataSpec ->
+            if (usesDirectDownloadSource(dataSpec)) return@Factory dataSpec
             val mediaId = dataSpec.key ?: error("No media id")
             val length = if (dataSpec.length >= 0) dataSpec.length else 1
 
@@ -293,14 +283,15 @@ constructor(
     val downloadNotificationHelper =
         DownloadNotificationHelper(context, ExoDownloadService.CHANNEL_ID)
 
+    private val downloaderFactory = com.metrolist.music.soundcloud.SoundCloudFileDownloaderFactory(context, databaseProvider, downloadCache, dataSourceFactory)
+    fun additionalStoredBytes(): Long = downloaderFactory.storedBytes()
+
     @OptIn(DelicateCoroutinesApi::class)
     val downloadManager: DownloadManager =
         DownloadManager(
             context,
-            databaseProvider,
-            downloadCache,
-            dataSourceFactory,
-            Executor(Runnable::run)
+            DefaultDownloadIndex(databaseProvider),
+            downloaderFactory,
         ).apply {
             maxParallelDownloads = 3
             setRequirements(Requirements(downloadNetworkRequirements(initialDownloadPolicy.first)))
@@ -359,7 +350,9 @@ constructor(
                                     .onFailure { Timber.tag(TAG).e(it, "Failed to update database for removed download") }
                             } finally {
                                 // Publish removal only after cleanup: a new request must not lose its fresh ownership files.
+                                initialIndex.await()
                                 downloads.update { map -> map - downloadId }
+                                deferredCompanions.remove(downloadId)
                                 removalTasks.remove(downloadId, removal)
                                 removal.complete(Unit)
                             }
@@ -378,15 +371,31 @@ constructor(
         if (resumed && appForeground) runCatching { DownloadService.start(context, ExoDownloadService::class.java) }
     }
 
-    init {
-        scope.launch {
-            extraDownloadPolicy.allowed.collect { allowed ->
-                if (allowed) {
-                    artworkRepairs.trySend(Unit)
-                    downloads.value.values.filter { it.state == Download.STATE_COMPLETED }.forEach { enqueueCompanions(it.request.id, false) }
+    // Media3 can send live updates while the cursor is open. They win over the disk
+    // snapshot, and final removals wait for publication so a stale row cannot return.
+    private val initialIndex: kotlinx.coroutines.Deferred<Boolean> = scope.async {
+        val saved = mutableMapOf<String, Download>()
+        try {
+            downloadManager.downloadIndex.getDownloads().use { cursor ->
+                while (cursor.moveToNext()) {
+                    val download = cursor.download
+                    saved[download.request.id] = download
                 }
             }
+        } catch (error: IOException) {
+            Timber.tag(TAG).w(error, "Could not read download index")
+            return@async false
         }
+        downloads.update { live -> mergeInitialDownloads(saved, live) }
+        true
+    }
+
+    internal suspend fun loadedDownloads(): Map<String, Download> {
+        initialIndex.await()
+        return downloads.value
+    }
+
+    init {
         scope.launch(Dispatchers.Main.immediate) {
             combine(context.dataStore.data, ProcessLifecycleOwner.get().lifecycle.currentStateFlow) { prefs, state ->
                 Triple(com.metrolist.music.utils.mobileDownloadsAllowed(prefs), com.metrolist.music.utils.backgroundDownloadsAllowed(prefs), state.isAtLeast(Lifecycle.State.STARTED))
@@ -396,17 +405,26 @@ constructor(
                 applyBackgroundPolicy(downloadManager)
             }
         }
-        val result = mutableMapOf<String, Download>()
-        downloadManager.downloadIndex.getDownloads().use { cursor ->
-            while (cursor.moveToNext()) {
-                result[cursor.download.request.id] = cursor.download
-            }
-        }
-        downloads.value = result
         scope.launch {
-            companionStore.retainOnly(result.keys)
+            val loaded = initialIndex.await()
+            val result = downloads.value
+            if (loaded) companionStore.retainOnly(result.keys)
             result.keys.forEach(companionStore::retain)
             result.values.filter { it.state == Download.STATE_COMPLETED }.forEach { enqueueCompanions(it.request.id, false) }
+            val repairs = DownloadRepairSchedule(SystemClock.elapsedRealtime())
+            launch {
+                extraDownloadPolicy.allowed.collect { allowed ->
+                    if (!allowed) return@collect
+                    if (repairs.fullScanDue(SystemClock.elapsedRealtime())) {
+                        artworkRepairs.trySend(Unit)
+                        downloads.value.values.filter { it.state == Download.STATE_COMPLETED }
+                            .forEach { enqueueCompanions(it.request.id, false) }
+                    }
+                    deferredCompanions.forEach { id ->
+                        if (deferredCompanions.remove(id)) enqueueCompanions(id, false)
+                    }
+                }
+            }
             for (ignored in companionSignal) {
                 while (true) {
                     val id = companionQueue.pollFirst() ?: break
@@ -418,14 +436,19 @@ constructor(
                     finally {
                         companionPending.remove(id)
                         if (companionForced.contains(id)) enqueueCompanions(id, true)
-                        else if (deferred && extraDownloadPolicy.allowed.value) enqueueCompanions(id, false)
+                        else if (deferred) {
+                            deferredCompanions.add(id)
+                            if (extraDownloadPolicy.allowed.value && deferredCompanions.remove(id)) enqueueCompanions(id, false)
+                        }
                         updateExtraDownloads()
                     }
                 }
             }
         }
         scope.launch {
-            runCatching { artworkStore.retainOnly(result.keys) }
+            val loaded = initialIndex.await()
+            val result = downloads.value
+            if (loaded) runCatching { artworkStore.retainOnly(result.keys) }
                 .onFailure { Timber.tag(TAG).w("Could not clean download artwork") }
             result.values
                 .filter { it.state == Download.STATE_COMPLETED }
@@ -434,8 +457,9 @@ constructor(
             for (ignored in artworkRepairs) {
                 for (download in downloads.value.values.filter { it.state == Download.STATE_COMPLETED }) {
                     currentCoroutineContext().ensureActive()
-                    if (!hasArtworkNetwork()) break
+                    if (!extraDownloadPolicy.allowed.value) extraDownloadPolicy.allowed.first { it }
                     val songId = download.request.id
+                    if (downloads.value[songId]?.state != Download.STATE_COMPLETED) continue
                     runCatching {
                         database.getSongByIdBlocking(songId)?.let { song ->
                             storeDownloadArtwork(songId, downloadArtworkUrls(song.thumbnailUrl, song.album?.thumbnailUrl))
@@ -444,13 +468,9 @@ constructor(
                 }
             }
         }
-        runCatching {
-            connectivityManager.registerDefaultNetworkCallback(artworkNetworkCallback)
-            artworkNetworkCallbackRegistered = true
-        }.onFailure { Timber.tag(TAG).w("Could not watch connectivity for download artwork") }
     }
 
-    fun getDownload(songId: String): Flow<Download?> = downloads.map { it[songId] }
+    fun getDownload(songId: String): Flow<Download?> = downloadFlows.get(songId)
 
     fun download(song: Song) = download(song.toMediaMetadata())
 
@@ -459,9 +479,17 @@ constructor(
     fun download(mediaMetadata: MediaMetadata) {
         if (mediaMetadata.id.startsWith("local:")) return
         scope.launch {
+            initialIndex.await()
             downloadPreparations.withPermit {
                 downloads.first { map -> map[mediaMetadata.id]?.state.let { it != Download.STATE_REMOVING && it != Download.STATE_RESTARTING } }
                 removalTasks[mediaMetadata.id]?.await()
+                if (isSoundCloudId(mediaMetadata.id)) failedSoundCloudRestart.withLock {
+                    if (downloads.value[mediaMetadata.id]?.state == Download.STATE_FAILED) {
+                        // Failed HLS manifests can contain expired segment URLs; remove them before resolving again.
+                        DownloadService.sendRemoveDownload(context, ExoDownloadService::class.java, mediaMetadata.id, false)
+                        downloads.first { mediaMetadata.id !in it }
+                    }
+                }
                 if (!shouldPrepareDownload(downloads.value[mediaMetadata.id]?.state)) {
                     artworkRepairs.trySend(Unit)
                     requestCompanionDownload(mediaMetadata.id)
@@ -500,12 +528,7 @@ constructor(
 
                 audioStorage.plan(mediaMetadata.id)
                 companionStore.retain(mediaMetadata.id)
-                val request =
-                    DownloadRequest
-                        .Builder(mediaMetadata.id, mediaMetadata.id.toUri())
-                        .setCustomCacheKey(mediaMetadata.id)
-                        .setData(mediaMetadata.title.toByteArray())
-                        .build()
+                val request = songDownloadRequest(mediaMetadata)
                 DownloadService.sendAddDownload(
                     context,
                     ExoDownloadService::class.java,
@@ -544,11 +567,14 @@ constructor(
     }
 
     private fun updateExtraDownloads() {
-        extraDownloads.value = companionPending.toSet() + listOfNotNull(syncingOfflineId)
+        extraChanges.update { it + 1 }
     }
 
+    fun extraDownloadPending(id: String): Flow<Boolean> =
+        extraChanges.map { id in companionPending || id == syncingOfflineId }.distinctUntilChanged()
+
     suspend fun syncOfflineDataOnWifi(): Boolean = extraDownloadPolicy.runOfflineSync {
-        val saved = downloads.value.values.filter { it.state == Download.STATE_COMPLETED }
+        val saved = loadedDownloads().values.filter { it.state == Download.STATE_COMPLETED }
             .sortedBy { companionStore.lastAttempt(it.request.id, wifiSync = true) }
         for (download in saved) {
             currentCoroutineContext().ensureActive()
@@ -575,10 +601,6 @@ constructor(
     } ?: false
 
     fun release() {
-        if (artworkNetworkCallbackRegistered) {
-            runCatching { connectivityManager.unregisterNetworkCallback(artworkNetworkCallback) }
-            artworkNetworkCallbackRegistered = false
-        }
         companionSignal.close()
         artworkRepairs.close()
         scope.cancel()
@@ -641,6 +663,17 @@ constructor(
             current = current.cause
         }
         return false
+    }
+}
+
+internal fun mergeInitialDownloads(saved: Map<String, Download>, live: Map<String, Download>): Map<String, Download> =
+    if (live.isEmpty()) saved else saved + live
+
+internal class DownloadRepairSchedule(private var lastScanMs: Long) {
+    fun fullScanDue(nowMs: Long): Boolean {
+        if (nowMs - lastScanMs < 15 * 60_000L) return false
+        lastScanMs = nowMs
+        return true
     }
 }
 

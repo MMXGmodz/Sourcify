@@ -62,8 +62,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal fun activeLyricsLine(times: List<Long>, position: Long): Int = times.indexOfLast { it <= position }
-
 internal fun lyricsPreviewLines(raw: String?, position: Long): List<String> {
     if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) return emptyList()
     if (!com.metrolist.music.lyrics.lyricsTextLooksSynced(raw)) return raw.lines().filter { it.isNotBlank() }.take(4)
@@ -73,14 +71,8 @@ internal fun lyricsPreviewLines(raw: String?, position: Long): List<String> {
 }
 
 internal data class LyricsPreviewWindow(val lines: List<String>, val activeLine: Int, val startIndex: Int = 0)
-internal fun lyricsPreviewWindow(raw: String?, position: Long): LyricsPreviewWindow {
-    if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) return LyricsPreviewWindow(emptyList(), -1)
-    if (!com.metrolist.music.lyrics.lyricsTextLooksSynced(raw)) return LyricsPreviewWindow(raw.lines().filter(String::isNotBlank).take(5), -1)
-    val entries = LyricsUtils.parseLyrics(raw).filter { it.text.isNotBlank() }
-    val active = activeLyricsLine(entries.map { it.time }, position)
-    val start = (active - 1).coerceAtLeast(0)
-    return LyricsPreviewWindow(entries.drop(start).take(5).map { it.text }, if (active < 0) -1 else active - start, start)
-}
+internal fun lyricsPreviewWindow(raw: String?, position: Long): LyricsPreviewWindow =
+    PlayerLyrics(raw).run { preview(active(position)) }
 
 @Composable
 internal fun EnsureSongLyrics(song: MediaMetadata): Boolean? {
@@ -112,13 +104,21 @@ internal fun EnsureSongLyrics(song: MediaMetadata): Boolean? {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SongLyricsCard(song: MediaMetadata, position: Long, onSongOptions: (MediaMetadata) -> Unit,
-    onSeekRequested: ((Long) -> Unit)? = null, lyricsAvailable: Boolean? = null) {
+internal fun SongLyricsCard(song: MediaMetadata, timeline: PlayerLyrics, position: () -> Long, offset: Int,
+    onSongOptions: (MediaMetadata) -> Unit, onSeekRequested: ((Long) -> Unit)? = null, lyricsAvailable: Boolean? = null) {
     if (!rememberSongLyricsVisible(song.id)) return
     val connection = LocalPlayerConnection.current ?: return
+    val color = com.metrolist.music.ui.theme.readablePlayerBackdrop(LocalSongColor.current)
+    var fullScreen by rememberSaveable { mutableStateOf(false) }
+    val currentLine by remember(timeline, position, offset) {
+        derivedStateOf(structuralEqualityPolicy()) { timeline.active(position() + offset) }
+    }
+    val window = remember(timeline, currentLine) { timeline.preview(currentLine) }
+    LyricsPreviewCard(window.lines, color, onFullscreen = { fullScreen = true }, activeLine = window.activeLine, startIndex = window.startIndex)
+    if (!fullScreen) return
+
     val lyrics by connection.currentLyrics.collectAsStateWithLifecycle()
-    val currentSong by connection.currentSong.collectAsStateWithLifecycle(initialValue = null)
-    val offset = currentSong?.takeIf { it.song.id == song.id }?.song?.lyricsOffset ?: 0
+    val currentSong by connection.currentSong.collectAsStateWithLifecycle()
     val clickEnabled by com.metrolist.music.utils.rememberPreference(com.metrolist.music.constants.LyricsClickKey, true)
     val role = com.metrolist.music.LocalListenTogetherManager.current?.role?.collectAsStateWithLifecycle()
     val guest = role?.value == com.metrolist.music.listentogether.RoomRole.GUEST
@@ -126,17 +126,15 @@ fun SongLyricsCard(song: MediaMetadata, position: Long, onSongOptions: (MediaMet
     val casting by cast?.isCasting?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
     val castPlaying by cast?.castIsPlaying?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
     val playing by connection.isPlaying.collectAsStateWithLifecycle()
-    var livePosition by remember(song.id) { mutableLongStateOf(position) }
+    var livePosition by remember(song.id) { mutableLongStateOf(position()) }
     var pendingSeek by remember(song.id) { mutableStateOf<Pair<Long, Long>?>(null) }
     fun seek(target: Long) {
         pendingSeek = target to android.os.SystemClock.elapsedRealtime()
         if (onSeekRequested != null) onSeekRequested(target) else connection.seekTo(target)
         livePosition = target
     }
-    val color = com.metrolist.music.ui.theme.readablePlayerBackdrop(LocalSongColor.current)
     var sharing by rememberSaveable(song.id) { mutableStateOf(false) }
     if (sharing) SongShareSheet(song, { sharing = false }, startWithLyrics = true)
-    var fullScreen by rememberSaveable { mutableStateOf(false) }
     var lyricsOptions by rememberSaveable(song.id) { mutableStateOf(false) }
     var searchLyrics by rememberSaveable(song.id) { mutableStateOf(false) }
     val previousEnabled by connection.canSkipPrevious.collectAsStateWithLifecycle()
@@ -144,7 +142,7 @@ fun SongLyricsCard(song: MediaMetadata, position: Long, onSongOptions: (MediaMet
     var offsetEditor by rememberSaveable(song.id) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(fullScreen, song.id, lifecycle) {
-        if (fullScreen) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 val remote = cast?.isCasting?.value == true
                 val reported = if (remote) cast!!.castPosition.value else connection.player.currentPosition
@@ -155,15 +153,12 @@ fun SongLyricsCard(song: MediaMetadata, position: Long, onSongOptions: (MediaMet
             }
         }
     }
-    val raw = lyrics?.takeIf { it.id == song.id }?.lyrics
-    val window = remember(raw, position / 500, offset) { lyricsPreviewWindow(raw, position + offset) }
-    val synced = com.metrolist.music.lyrics.lyricsTextLooksSynced(raw)
+    val synced = timeline.synced
     LaunchedEffect(song.id, lyricsAvailable, window.lines.isEmpty()) {
         if (lyricsAvailable == false && window.lines.isEmpty()) fullScreen = false
     }
-    LyricsPreviewCard(window.lines, color, onFullscreen = { fullScreen = true }, activeLine = window.activeLine, startIndex = window.startIndex)
     val fullScreenTopColor = lerp(color, Color.Black, 0.4f)
-    if (fullScreen) ExpandableBottomSheet(onDismissRequest = { fullScreen = false }, containerColor = fullScreenTopColor, contentColor = Color.White) {
+    ExpandableBottomSheet(onDismissRequest = { fullScreen = false }, containerColor = fullScreenTopColor, contentColor = Color.White) {
         Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(fullScreenTopColor, color))).padding(24.dp)) {
             LyricsFullscreenHeader(song.thumbnailUrl, com.metrolist.music.lyrics.rememberTranslatedSongTitle(song.title),
                 song.artists.joinToString { it.name },
@@ -175,16 +170,12 @@ fun SongLyricsCard(song: MediaMetadata, position: Long, onSongOptions: (MediaMet
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.s8_change_lyrics), color = Color.White)
             }
-            val entries = remember(raw) {
-                if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) emptyList()
-                else if (synced) LyricsUtils.parseLyrics(raw).filter { it.text.isNotBlank() }
-                else raw.lines().filter(String::isNotBlank).map { com.metrolist.music.lyrics.LyricsEntry(0, it) }
-            }
+            val entries = timeline.entries
             LyricsTranslationControls(song.id, entries, lyrics?.takeIf { it.id == song.id })
             if (entries.isEmpty() && lyricsAvailable == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            val active = if (synced) activeLyricsLine(entries.map { it.time }, livePosition + offset) else -1
+            val active = timeline.active(livePosition + offset)
             val listState = androidx.compose.runtime.key(song.id) { rememberLazyListState() }
-            LaunchedEffect(raw, active) {
+            LaunchedEffect(timeline, active) {
                 if (active >= 0 && !listState.isScrollInProgress) listState.animateScrollToItem((active - 1).coerceAtLeast(0))
             }
             if (!synced && entries.isNotEmpty()) Text(stringResource(R.string.lyrics_unsynced), color = Color.White.copy(alpha = 0.75f))

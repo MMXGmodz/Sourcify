@@ -77,7 +77,7 @@ import com.metrolist.music.extensions.matchesNormalizedQuery
 import com.metrolist.music.extensions.normalizeForSearch
 import com.metrolist.music.extensions.reversed
 import com.metrolist.music.extensions.toMediaItem
-import com.metrolist.music.playback.queues.ListQueue
+import com.metrolist.music.playback.queues.MappedListQueue
 import com.metrolist.music.ui.component.AlbumGridItem
 import com.metrolist.music.ui.component.AlbumListItem
 import com.metrolist.music.ui.component.ArtistGridItem
@@ -261,20 +261,19 @@ fun LibraryMixScreen(
 
     val albums = viewModel.albums.collectAsStateWithLifecycle()
     val artist = viewModel.artists.collectAsStateWithLifecycle()
-    val songs = viewModel.songs.collectAsStateWithLifecycle()
     val playlist = viewModel.playlists.collectAsStateWithLifecycle()
     val pinnedIds = remember(pinKeys, playlist.value) {
         pinKeys + playlist.value.filter { it.playlist.browseId in pinKeys }.map { it.id }
     }
 
-    var allItems = albums.value + artist.value + playlist.value
     val locale = LocalLocale.current.platformLocale
     val collator = remember(locale) {
         Collator.getInstance(locale).apply {
             strength = Collator.PRIMARY
         }
     }
-    allItems =
+    val allItems = remember(albums.value, artist.value, playlist.value, collator, sortType, sortDescending) {
+        val allItems = albums.value + artist.value + playlist.value
         when (sortType) {
             MixSortType.CREATE_DATE -> {
                 allItems.sortedBy { item ->
@@ -311,12 +310,16 @@ fun LibraryMixScreen(
                 }
             }
         }.reversed(sortDescending)
+    }
 
-    val searchableItems = if (normalizedQuery.isBlank()) allItems else allItems + songs.value
+    val searchableItems = if (normalizedQuery.isBlank()) allItems else {
+        val songs by viewModel.songs.collectAsStateWithLifecycle()
+        remember(allItems, songs) { allItems + songs }
+    }
 
     val filteredItems = remember(searchableItems, normalizedQuery, collator) {
         val matchedItems =
-            searchableItems.filter { item ->
+            if (normalizedQuery.isBlank()) searchableItems else searchableItems.filter { item ->
                 when (item) {
                     is Song -> {
                         val artistNames = item.orderedArtists.map { it.name }.toTypedArray()
@@ -599,9 +602,10 @@ fun LibraryMixScreen(
                                                     } else {
                                                         val filteredSongs = filteredItems.filterIsInstance<Song>()
                                                         playerConnection.playQueue(
-                                                            ListQueue(
+                                                            MappedListQueue(
                                                                 title = queueSearchedSongsStr,
-                                                                items = filteredSongs.map { it.toMediaItem() },
+                                                                items = filteredSongs,
+                                                                toMediaItem = { it.toMediaItem() },
                                                                 startIndex = filteredSongs.indexOfFirst { it.id == item.id },
                                                             ),
                                                         )
@@ -808,9 +812,10 @@ fun LibraryMixScreen(
                                                     } else {
                                                         val filteredSongs = filteredItems.filterIsInstance<Song>()
                                                         playerConnection.playQueue(
-                                                            ListQueue(
+                                                            MappedListQueue(
                                                                 title = queueSearchedSongsStr,
-                                                                items = filteredSongs.map { it.toMediaItem() },
+                                                                items = filteredSongs,
+                                                                toMediaItem = { it.toMediaItem() },
                                                                 startIndex = filteredSongs.indexOfFirst { it.id == item.id },
                                                             ),
                                                         )

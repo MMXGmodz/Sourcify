@@ -81,6 +81,7 @@ fun StorageSettings(
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current
+    val downloadUtil = com.metrolist.music.LocalDownloadUtil.current
     var imageDiskCache by remember { mutableStateOf(context.imageLoader.diskCache) }
     val playerCache = LocalPlayerConnection.current?.service?.playerCache ?: return
     val downloadCache = LocalPlayerConnection.current?.service?.downloadCache ?: return
@@ -182,7 +183,9 @@ fun StorageSettings(
     LaunchedEffect(downloadCache) {
         while (isActive) {
             delay(500)
-            downloadCacheSize = tryOrNull { downloadCache.cacheSpace } ?: 0
+            downloadCacheSize = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                (tryOrNull { downloadCache.cacheSpace } ?: 0) + downloadUtil.additionalStoredBytes()
+            }
         }
     }
 

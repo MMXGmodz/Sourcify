@@ -290,7 +290,7 @@ class HomeViewModel @Inject constructor(
             now.toLocalDate().minusDays(1).atStartOfDay(), now.minusDays(7), now.minusDays(14)).first().map { it.song }
         val blocked = com.metrolist.music.utils.ArtistBlocks.snapshot(context)
         val candidates = (top + recent + likedSongs).filterNot { song ->
-            com.metrolist.music.utils.LocalAudioStore.isLocalId(song.id) ||
+            com.metrolist.music.utils.LocalAudioStore.isLocalId(song.id) || com.metrolist.music.soundcloud.isSoundCloudId(song.id) ||
                 com.metrolist.music.utils.ArtistBlocks.matches(blocked, song.artists.map { com.metrolist.music.models.MediaMetadata.Artist(it.id, it.name) })
         }.associateBy { it.id }
         val seeds = com.metrolist.music.utils.historySeedIds(top.map { it.id }.filter { it in candidates },
@@ -354,7 +354,7 @@ class HomeViewModel @Inject constructor(
                 val recentSong = database.latestEvent().first()?.song
                 val ytSimilarSongs = mutableListOf<Song>()
 
-                if (recentSong != null) {
+                if (recentSong != null && !com.metrolist.music.soundcloud.isSoundCloudId(recentSong.id)) {
                     val endpoint = YouTube.next(WatchEndpoint(videoId = recentSong.id)).getOrNull()?.relatedEndpoint
                     if (endpoint != null) {
                         YouTube.related(endpoint).onSuccess { page ->
@@ -393,7 +393,7 @@ class HomeViewModel @Inject constructor(
             .filter { it.artist.isYouTubeArtist }
             .shuffled().take(3)
         val songSeeds = database.mostPlayedSongs(fromTimeStamp = fromTimeStamp, limit = 5, offset = 0, toTimeStamp = LocalDateTime.now()).first()
-            .shuffled().take(2)
+            .filterNot { com.metrolist.music.soundcloud.isSoundCloudId(it.id) }.shuffled().take(2)
 
         val candidatePlaylists = java.util.Collections.synchronizedList(mutableListOf<PlaylistItem>())
 
@@ -549,7 +549,7 @@ class HomeViewModel @Inject constructor(
                 }
 
             val songRecommendations = database.mostPlayedSongs(fromTimeStamp = fromTimeStamp, limit = 15, offset = 0, toTimeStamp = LocalDateTime.now()).first()
-                .filter { it.album != null }
+                .filter { it.album != null && !com.metrolist.music.soundcloud.isSoundCloudId(it.id) }
                 .shuffled().take(3)
                 .mapNotNull { song ->
                     val endpoint = YouTube.next(WatchEndpoint(videoId = song.id)).getOrNull()?.relatedEndpoint

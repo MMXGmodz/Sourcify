@@ -223,8 +223,11 @@ fun NavGraphBuilder.navigationBuilder(
                     defaultValue = false
                 },
             ),
-    ) {
-        ArtistScreen(navController)
+    ) { entry ->
+        val id = entry.arguments?.getString("artistId")
+        if (com.metrolist.music.soundcloud.isSoundCloudArtistId(id)) {
+            com.metrolist.music.soundcloud.SoundCloudArtistScreen(requireNotNull(id), navController)
+        } else ArtistScreen(navController)
     }
 
     composable(
@@ -424,6 +427,13 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("settings/backup_restore") {
         BackupAndRestore(navController)
+    }
+
+    composable("settings/integrations/soundcloud") {
+        com.metrolist.music.soundcloud.SoundCloudIntegrationScreen(navController)
+    }
+    composable("settings/integrations/soundcloud/login") {
+        com.metrolist.music.soundcloud.SoundCloudLoginScreen(navController)
     }
 
     composable("settings/integrations") {

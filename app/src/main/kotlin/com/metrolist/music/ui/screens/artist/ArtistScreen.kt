@@ -62,12 +62,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +74,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
-import coil3.compose.AsyncImage
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.AlbumItem
 import com.metrolist.innertube.models.ArtistItem
@@ -328,151 +324,85 @@ fun ArtistScreen(
             } else {
                 item(key = "header") {
                     val thumbnail = artistPage?.artist?.thumbnail ?: libraryArtist?.artist?.thumbnailUrl
-
-                    Box(Modifier.onSizeChanged { headerHeight = it.height }) {
-                        // Artist Image with offset
-                        if (thumbnail != null) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(1f)
-                                        .graphicsLayer {
-                                            translationY = if (lazyListState.firstVisibleItemIndex == 0)
-                                                lazyListState.firstVisibleItemScrollOffset * 0.35f else 0f
-                                            alpha = 1f - collapseProgress
-                                        }
-                                        .offset {
-                                            IntOffset(x = 0, y = headerOffset)
-                                        },
-                            ) {
-                                AsyncImage(
-                                    model = thumbnail.resize(1200, 1200),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .align(Alignment.TopCenter)
-                                            .fadingEdge(
-                                                bottom = 200.dp,
-                                            ),
-                                )
-                            }
-                        }
-
-                        // Artist Name and Controls Section - positioned at bottom of image
-                        Column(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        top =
-                                            if (thumbnail != null) {
-                                                // Position content at the bottom part of the image
-                                                // Using screen width to calculate aspect ratio height minus overlap
-                                                LocalResources.current.displayMetrics.widthPixels.let { screenWidth ->
-                                                    with(density) {
-                                                        ((screenWidth / 1.2f) - 144).toDp()
-                                                    }
-                                                }
+                    ArtistProfileHeader(
+                        name = displayArtistName ?: "Unknown",
+                        thumbnail = thumbnail?.resize(1200, 1200),
+                        collapseProgress = collapseProgress,
+                        scrollOffset = if (lazyListState.firstVisibleItemIndex == 0) lazyListState.firstVisibleItemScrollOffset else 0,
+                        headerOffset = headerOffset,
+                        modifier = Modifier.onSizeChanged { headerHeight = it.height },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // Subscribe Button
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.toggleChannelSubscription()
+                                },
+                                colors =
+                                    ButtonDefaults.outlinedButtonColors(
+                                        containerColor =
+                                            if (isChannelSubscribed) {
+                                                MaterialTheme.colorScheme.surface
                                             } else {
-                                                16.dp
+                                                Color.Transparent
                                             },
                                     ),
-                        ) {
-                            Column(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.height(40.dp),
                             ) {
-                                // Artist Name
                                 Text(
-                                    text = displayArtistName ?: "Unknown",
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 32.sp,
-                                    modifier = Modifier.padding(bottom = 16.dp).graphicsLayer { alpha = 1f - collapseProgress },
+                                    text = stringResource(if (isChannelSubscribed) R.string.subscribed else R.string.subscribe),
+                                    fontSize = 14.sp,
+                                    color = if (!isChannelSubscribed) MaterialTheme.colorScheme.error else LocalContentColor.current,
                                 )
+                            }
 
-                                // Buttons Row
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    // Subscribe Button
-                                    OutlinedButton(
-                                        onClick = {
-                                            viewModel.toggleChannelSubscription()
-                                        },
-                                        colors =
-                                            ButtonDefaults.outlinedButtonColors(
-                                                containerColor =
-                                                    if (isChannelSubscribed) {
-                                                        MaterialTheme.colorScheme.surface
-                                                    } else {
-                                                        Color.Transparent
-                                                    },
-                                            ),
-                                        shape = RoundedCornerShape(50),
-                                        modifier = Modifier.height(40.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(if (isChannelSubscribed) R.string.subscribed else R.string.subscribe),
-                                            fontSize = 14.sp,
-                                            color = if (!isChannelSubscribed) MaterialTheme.colorScheme.error else LocalContentColor.current,
-                                        )
-                                    }
+                            IconButton(onClick = { artistOptions = true }) {
+                                Icon(painterResource(R.drawable.more_horiz), stringResource(R.string.s80_artist_options))
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
 
-                                    IconButton(onClick = { artistOptions = true }) {
-                                        Icon(painterResource(R.drawable.more_horiz), stringResource(R.string.s80_artist_options))
-                                    }
-                                    Spacer(modifier = Modifier.weight(1f))
-
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        // Radio Button
-                                        if (!showLocal && !isGuest) {
-                                            artistPage?.artist?.radioEndpoint?.let { radioEndpoint ->
-                                                IconButton(onClick = { playerConnection.playQueue(YouTubeQueue(radioEndpoint)) }) {
-                                                    Icon(painterResource(R.drawable.radio), stringResource(R.string.radio), modifier = Modifier.size(22.dp))
-                                                }
-                                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                // Radio Button
+                                if (!showLocal && !isGuest) {
+                                    artistPage?.artist?.radioEndpoint?.let { radioEndpoint ->
+                                        IconButton(onClick = { playerConnection.playQueue(YouTubeQueue(radioEndpoint)) }) {
+                                            Icon(painterResource(R.drawable.radio), stringResource(R.string.radio), modifier = Modifier.size(22.dp))
                                         }
+                                    }
+                                }
 
-                                        // Shuffle Button
-                                        if (!showLocal && !isGuest) {
-                                            artistPage?.artist?.shuffleEndpoint?.let { shuffleEndpoint ->
-                                                IconButton(
-                                                    onClick = {
-                                                        playerConnection.playQueue(YouTubeQueue(shuffleEndpoint))
-                                                    },
-                                                    modifier =
-                                                        Modifier
-                                                            .size(48.dp)
-                                                            .background(
-                                                                MaterialTheme.colorScheme.primary,
-                                                                RoundedCornerShape(24.dp),
-                                                            ),
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.shuffle),
-                                                        contentDescription = "Shuffle",
-                                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                            }
+                                // Shuffle Button
+                                if (!showLocal && !isGuest) {
+                                    artistPage?.artist?.shuffleEndpoint?.let { shuffleEndpoint ->
+                                        IconButton(
+                                            onClick = {
+                                                playerConnection.playQueue(YouTubeQueue(shuffleEndpoint))
+                                            },
+                                            modifier =
+                                                Modifier
+                                                    .size(48.dp)
+                                                    .background(
+                                                        MaterialTheme.colorScheme.primary,
+                                                        RoundedCornerShape(24.dp),
+                                                    ),
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.shuffle),
+                                                contentDescription = "Shuffle",
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
                                         }
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
                         }
                     }
                 }

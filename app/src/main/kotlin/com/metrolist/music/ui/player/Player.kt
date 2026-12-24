@@ -36,6 +36,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -91,7 +92,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -230,15 +230,10 @@ fun BottomSheetPlayer(
     val copiedArtistStr = stringResource(R.string.copied_artist)
     val bottomSheetPageState = LocalBottomSheetPageState.current
     val playerConnection = LocalPlayerConnection.current ?: return
-    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
     val lyricsAvailable = mediaMetadata?.let { EnsureSongLyrics(it) }
     val playbackShuffle by playerConnection.shuffleModeEnabled.collectAsStateWithLifecycle()
     val playerScrollState = rememberScrollState()
-    val compactThreshold = with(LocalDensity.current) { (LocalConfiguration.current.screenHeightDp * 0.7f).dp.toPx() }
-    val headerTransitionDistance = with(LocalDensity.current) { 64.dp.toPx() }
-    val headerFraction by animateFloatAsState(
-        compactHeaderProgress(playerScrollState.value.toFloat(), compactThreshold, headerTransitionDistance),
-        animationSpec = tween(140), label = "compactSongHeader")
     var canvasFullscreen by rememberSaveable(mediaMetadata?.id) { mutableStateOf(false) }
     var showPlayerSettings by rememberSaveable { mutableStateOf(false) }
 
@@ -253,9 +248,9 @@ fun BottomSheetPlayer(
     val canvasEnabled = canvasGlobalEnabled && com.metrolist.music.utils.rememberCanvasEnabled(mediaMetadata?.id) && !musicVideoRequested
     val automaticCanvas = rememberAutomaticCanvas(
         mediaMetadata,
-        canvasEnabled && automaticCanvasEnabled && canvasSelection == null && editedCanvas == null,
+        canvasEnabled && state.isExpanded && automaticCanvasEnabled && canvasSelection == null && editedCanvas == null,
     )
-    val selectedCanvas = rememberSelectedCanvas(canvasSelection, canvasEnabled && editedCanvas == null)
+    val selectedCanvas = rememberSelectedCanvas(canvasSelection, canvasEnabled && state.isExpanded && editedCanvas == null)
     val canvasSource = editedCanvas?.takeUnless { it.isImage }?.let { CanvasVideoSource(it.uri) }
         ?: if (editedCanvas == null) { if (canvasSelection != null) selectedCanvas else automaticCanvas } else null
     var canvasFailed by remember(mediaMetadata?.id, canvasSource, editedCanvas) { mutableStateOf(false) }
@@ -327,7 +322,7 @@ fun BottomSheetPlayer(
             }
         }
 
-    val isPlaying by playerConnection.isPlaying.collectAsState()
+    val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val isKeepScreenOn by rememberPreference(KeepScreenOn, false)
     val keepScreenOn = isPlaying && isKeepScreenOn
 
@@ -396,7 +391,7 @@ fun BottomSheetPlayer(
             useDarkTheme && pureBlack
         }
 
-    val playbackState by playerConnection.playbackState.collectAsState()
+    val playbackState by playerConnection.playbackState.collectAsStateWithLifecycle()
     val currentSong by playerConnection.currentSong.collectAsStateWithLifecycle(initialValue = null)
     val automix by playerConnection.service.automixItems.collectAsStateWithLifecycle()
     val repeatMode by playerConnection.repeatMode.collectAsStateWithLifecycle()
@@ -469,6 +464,7 @@ fun BottomSheetPlayer(
         }
     }
 
+    val readPosition: () -> Long = remember { { effectivePosition } }
     var sliderPosition by remember {
         mutableStateOf<Long?>(null)
     }
@@ -483,10 +479,12 @@ fun BottomSheetPlayer(
     var gradientColors by remember {
         mutableStateOf<List<Color>>(emptyList())
     }
-    val gradientColorsCache = remember { mutableMapOf<String, List<Color>>() }
+    val gradientColorsCache = remember { android.util.LruCache<String, List<Color>>(32) }
 
-    if (!canSkipNext && automix.isNotEmpty()) {
-        playerConnection.service.addToQueueAutomix(automix[0], 0)
+    LaunchedEffect(playerConnection, canSkipNext, automix) {
+        if (!canSkipNext && automix.isNotEmpty()) {
+            playerConnection.service.addToQueueAutomix(automix[0], 0)
+        }
     }
 
     val defaultGradientColors = listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant)
@@ -533,7 +531,7 @@ fun BottomSheetPlayer(
                                     palette = palette,
                                     fallbackColor = fallbackColor,
                                 )
-                            gradientColorsCache[cacheKey] = extractedColors
+                            gradientColorsCache.put(cacheKey, extractedColors)
                             withContext(Dispatchers.Main) { gradientColors = extractedColors }
                         }
                     }
@@ -684,15 +682,18 @@ fun BottomSheetPlayer(
     // Position update - only for local playback
     // When casting, we use castPosition directly to avoid sync issues
     // Use isPlaying instead of playbackState to ensure continuous updates during playback
-    LaunchedEffect(isPlaying, isCasting) {
-        if (!isCasting && isPlaying) {
-            while (isActive) {
-                delay(100) // Update more frequently for smoother progress bar
-                if (sliderPosition == null) { // Only update if user isn't dragging
-                    position = playerConnection.player.currentPosition
-                    // Don't clobber a valid (metadata-derived) duration with 0/UNSET mid-resolve.
-                    playerConnection.player.duration.takeIf { it > 0 }?.let { duration = it }
-                }
+    val positionLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(isPlaying, isCasting, positionLifecycle) {
+        positionLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            if (!isCasting) {
+                do {
+                    if (sliderPosition == null) {
+                        position = playerConnection.player.currentPosition
+                        playerConnection.player.duration.takeIf { it > 0 }?.let { duration = it }
+                    }
+                    if (!isPlaying) break
+                    delay(100)
+                } while (isActive)
             }
         }
     }
@@ -732,13 +733,13 @@ fun BottomSheetPlayer(
 
     // When casting, use Cast position/duration directly
     // But wait a bit after manual seeks to let Cast catch up
-    LaunchedEffect(isCasting, castPosition, castDuration) {
-        if (isCasting && sliderPosition == null) {
-            val timeSinceManualSeek = System.currentTimeMillis() - lastManualSeekTime
-            if (timeSinceManualSeek > 1500) {
-                // Only update from Cast if we haven't manually seeked recently
-                position = castPosition
-                if (castDuration > 0) duration = castDuration
+    LaunchedEffect(isCasting, castHandler) {
+        if (isCasting) {
+            androidx.compose.runtime.snapshotFlow { castPosition to castDuration }.collect { (elapsed, total) ->
+                if (sliderPosition == null && System.currentTimeMillis() - lastManualSeekTime > 1500) {
+                    position = elapsed
+                    if (total > 0) duration = total
+                }
             }
         }
     }
@@ -770,7 +771,6 @@ fun BottomSheetPlayer(
             }
         }
 
-    val backgroundAlpha = state.progress.coerceIn(0f, 1f)
 
     BottomSheet(
         state = state,
@@ -780,7 +780,7 @@ fun BottomSheetPlayer(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .alpha(backgroundAlpha)
+                        .graphicsLayer { alpha = state.progress.coerceIn(0f, 1f) }
                         .background(if (showCanvas || playerBackground != PlayerBackgroundStyle.DEFAULT) Color.Black else bottomSheetBackgroundColor),
             ) {
                 if (!showCanvas) when (playerBackground) {
@@ -1286,195 +1286,197 @@ fun BottomSheetPlayer(
                 } else { dynamicAmplitude = 0f; playerConnection.service.stopDynamicAudioMeter() }
             }
 
-            when (if (useNewPlayerDesign && sliderStyle == SliderStyle.DEFAULT) SliderStyle.SLIM else sliderStyle) {
-                SliderStyle.DEFAULT -> {
-                    val range = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat())
-                    val progressState = remember(range) { SliderState(value = 0f, trackRange = range) }
-                    progressState.value = (sliderPosition ?: effectivePosition).toFloat()
-                    Slider(
-                        state = progressState,
-                        thumb = { com.metrolist.music.ui.component.PlayerProgressThumb(textButtonColor) },
-                        onValueChange = {
-                            if (!isListenTogetherGuest) {
-                                sliderPosition = it.toLong()
-                            }
-                        },
-                        onValueChangeFinished = {
-                            if (!isListenTogetherGuest) {
-                                sliderPosition?.let {
-                                    if (isCasting) {
-                                        castHandler?.seekTo(it)
-                                        lastManualSeekTime = System.currentTimeMillis()
-                                    } else {
-                                        playerConnection.player.seekTo(it)
-                                    }
-                                    position = it
-                                }
-                                sliderPosition = null
-                            }
-                        },
-                        enabled = !isListenTogetherGuest,
-                        colors = PlayerSliderColors.getSliderColors(textButtonColor, playerBackground, useDarkTheme),
-                        modifier = Modifier.padding(horizontal = controlsHorizontalPadding).then(
-                            if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
-                    )
-                }
-
-                SliderStyle.WAVY -> {
-                    if (squigglySlider) {
-                        SquigglySlider(
-                            value = (sliderPosition ?: effectivePosition).toFloat(),
-                            valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
+            PlayerProgressContent({ sliderPosition ?: readPosition() }) { elapsed ->
+                when (if (useNewPlayerDesign && sliderStyle == SliderStyle.DEFAULT) SliderStyle.SLIM else sliderStyle) {
+                    SliderStyle.DEFAULT -> {
+                        val range = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat())
+                        val progressState = remember(range) { SliderState(value = 0f, trackRange = range) }
+                        progressState.value = (elapsed).toFloat()
+                        Slider(
+                            state = progressState,
+                            thumb = { com.metrolist.music.ui.component.PlayerProgressThumb(textButtonColor) },
                             onValueChange = {
-                                sliderPosition = it.toLong()
+                                if (!isListenTogetherGuest) {
+                                    sliderPosition = it.toLong()
+                                }
                             },
                             onValueChangeFinished = {
-                                sliderPosition?.let {
-                                    if (isCasting) {
-                                        castHandler?.seekTo(it)
-                                        lastManualSeekTime = System.currentTimeMillis()
-                                    } else {
-                                        playerConnection.player.seekTo(it)
+                                if (!isListenTogetherGuest) {
+                                    sliderPosition?.let {
+                                        if (isCasting) {
+                                            castHandler?.seekTo(it)
+                                            lastManualSeekTime = System.currentTimeMillis()
+                                        } else {
+                                            playerConnection.player.seekTo(it)
+                                        }
+                                        position = it
                                     }
-                                    position = it
+                                    sliderPosition = null
                                 }
-                                sliderPosition = null
                             },
-                            modifier = Modifier.padding(horizontal = controlsHorizontalPadding).then(
-                            if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
-                            colors = PlayerSliderColors.getSliderColors(textButtonColor, playerBackground, useDarkTheme),
-                            isPlaying = effectiveIsPlaying,
-                        )
-                    } else {
-                        WavySlider(
-                            value = (sliderPosition ?: effectivePosition).toFloat(),
-                            valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
-                            onValueChange = {
-                                sliderPosition = it.toLong()
-                            },
-                            onValueChangeFinished = {
-                                sliderPosition?.let {
-                                    if (isCasting) {
-                                        castHandler?.seekTo(it)
-                                        lastManualSeekTime = System.currentTimeMillis()
-                                    } else {
-                                        playerConnection.player.seekTo(it)
-                                    }
-                                    position = it
-                                }
-                                sliderPosition = null
-                            },
+                            enabled = !isListenTogetherGuest,
                             colors = PlayerSliderColors.getSliderColors(textButtonColor, playerBackground, useDarkTheme),
                             modifier = Modifier.padding(horizontal = controlsHorizontalPadding).then(
-                            if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
-                            isPlaying = effectiveIsPlaying,
+                                if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
                         )
                     }
-                }
 
-                SliderStyle.DYNAMIC -> {
-                    val sliderValue = (sliderPosition ?: effectivePosition).toFloat()
-                    val sliderRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat())
-                    val sliderState = remember(sliderRange) {
-                        SliderState(value = sliderValue, trackRange = sliderRange)
-                    }
-                    sliderState.value = sliderValue
-                    com.metrolist.music.ui.component.DynamicSlider(
-                        amplitude = dynamicAmplitude * dynamicIntensity.coerceIn(0, 100) / 100f,
-                        color = songColor,
-                        state = sliderState,
-                        onValueChange = {
-                            if (!isListenTogetherGuest) {
-                                sliderPosition = it.toLong()
-                            }
-                        },
-                        onValueChangeFinished = {
-                            if (!isListenTogetherGuest) {
-                                sliderPosition?.let {
-                                    if (isCasting) {
-                                        castHandler?.seekTo(it)
-                                        lastManualSeekTime = System.currentTimeMillis()
-                                    } else {
-                                        playerConnection.player.seekTo(it)
+                    SliderStyle.WAVY -> {
+                        if (squigglySlider) {
+                            SquigglySlider(
+                                value = (elapsed).toFloat(),
+                                valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
+                                onValueChange = {
+                                    sliderPosition = it.toLong()
+                                },
+                                onValueChangeFinished = {
+                                    sliderPosition?.let {
+                                        if (isCasting) {
+                                            castHandler?.seekTo(it)
+                                            lastManualSeekTime = System.currentTimeMillis()
+                                        } else {
+                                            playerConnection.player.seekTo(it)
+                                        }
+                                        position = it
                                     }
-                                    position = it
-                                }
-                                sliderPosition = null
-                            }
-                        },
-                        enabled = !isListenTogetherGuest,
-                        modifier = Modifier.padding(horizontal = controlsHorizontalPadding).then(
-                            if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
-                    )
-                }
-                SliderStyle.SLIM -> {
-                    val sliderValue = (sliderPosition ?: effectivePosition).toFloat()
-                    val sliderRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat())
-                    val sliderState = remember(sliderRange) {
-                        SliderState(value = sliderValue, trackRange = sliderRange)
-                    }
-                    sliderState.value = sliderValue
-                    Slider(
-                        state = sliderState,
-                        onValueChange = {
-                            if (!isListenTogetherGuest) {
-                                sliderPosition = it.toLong()
-                            }
-                        },
-                        onValueChangeFinished = {
-                            if (!isListenTogetherGuest) {
-                                sliderPosition?.let {
-                                    if (isCasting) {
-                                        castHandler?.seekTo(it)
-                                        lastManualSeekTime = System.currentTimeMillis()
-                                    } else {
-                                        playerConnection.player.seekTo(it)
-                                    }
-                                    position = it
-                                }
-                                sliderPosition = null
-                            }
-                        },
-                        enabled = !isListenTogetherGuest,
-                        thumb = { if (!landscapePlayer) com.metrolist.music.ui.component.PlayerProgressThumb(textButtonColor) },
-                        track = { sliderState ->
-                            PlayerSliderTrack(
-                                sliderState = sliderState,
-                                trackHeight = if (landscapePlayer) 2.dp else 10.dp,
+                                    sliderPosition = null
+                                },
+                                modifier = Modifier.padding(horizontal = controlsHorizontalPadding).then(
+                                if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
                                 colors = PlayerSliderColors.getSliderColors(textButtonColor, playerBackground, useDarkTheme),
+                                isPlaying = effectiveIsPlaying,
                             )
-                        },
-                        modifier = Modifier.padding(horizontal = controlsHorizontalPadding).then(
-                            if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
+                        } else {
+                            WavySlider(
+                                value = (elapsed).toFloat(),
+                                valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
+                                onValueChange = {
+                                    sliderPosition = it.toLong()
+                                },
+                                onValueChangeFinished = {
+                                    sliderPosition?.let {
+                                        if (isCasting) {
+                                            castHandler?.seekTo(it)
+                                            lastManualSeekTime = System.currentTimeMillis()
+                                        } else {
+                                            playerConnection.player.seekTo(it)
+                                        }
+                                        position = it
+                                    }
+                                    sliderPosition = null
+                                },
+                                colors = PlayerSliderColors.getSliderColors(textButtonColor, playerBackground, useDarkTheme),
+                                modifier = Modifier.padding(horizontal = controlsHorizontalPadding).then(
+                                if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
+                                isPlaying = effectiveIsPlaying,
+                            )
+                        }
+                    }
+
+                    SliderStyle.DYNAMIC -> {
+                        val sliderValue = (elapsed).toFloat()
+                        val sliderRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat())
+                        val sliderState = remember(sliderRange) {
+                            SliderState(value = sliderValue, trackRange = sliderRange)
+                        }
+                        sliderState.value = sliderValue
+                        com.metrolist.music.ui.component.DynamicSlider(
+                            amplitude = { dynamicAmplitude * dynamicIntensity.coerceIn(0, 100) / 100f },
+                            color = songColor,
+                            state = sliderState,
+                            onValueChange = {
+                                if (!isListenTogetherGuest) {
+                                    sliderPosition = it.toLong()
+                                }
+                            },
+                            onValueChangeFinished = {
+                                if (!isListenTogetherGuest) {
+                                    sliderPosition?.let {
+                                        if (isCasting) {
+                                            castHandler?.seekTo(it)
+                                            lastManualSeekTime = System.currentTimeMillis()
+                                        } else {
+                                            playerConnection.player.seekTo(it)
+                                        }
+                                        position = it
+                                    }
+                                    sliderPosition = null
+                                }
+                            },
+                            enabled = !isListenTogetherGuest,
+                            modifier = Modifier.padding(horizontal = controlsHorizontalPadding).then(
+                                if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
+                        )
+                    }
+                    SliderStyle.SLIM -> {
+                        val sliderValue = (elapsed).toFloat()
+                        val sliderRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat())
+                        val sliderState = remember(sliderRange) {
+                            SliderState(value = sliderValue, trackRange = sliderRange)
+                        }
+                        sliderState.value = sliderValue
+                        Slider(
+                            state = sliderState,
+                            onValueChange = {
+                                if (!isListenTogetherGuest) {
+                                    sliderPosition = it.toLong()
+                                }
+                            },
+                            onValueChangeFinished = {
+                                if (!isListenTogetherGuest) {
+                                    sliderPosition?.let {
+                                        if (isCasting) {
+                                            castHandler?.seekTo(it)
+                                            lastManualSeekTime = System.currentTimeMillis()
+                                        } else {
+                                            playerConnection.player.seekTo(it)
+                                        }
+                                        position = it
+                                    }
+                                    sliderPosition = null
+                                }
+                            },
+                            enabled = !isListenTogetherGuest,
+                            thumb = { if (!landscapePlayer) com.metrolist.music.ui.component.PlayerProgressThumb(textButtonColor) },
+                            track = { sliderState ->
+                                PlayerSliderTrack(
+                                    sliderState = sliderState,
+                                    trackHeight = if (landscapePlayer) 2.dp else 10.dp,
+                                    colors = PlayerSliderColors.getSliderColors(textButtonColor, playerBackground, useDarkTheme),
+                                )
+                            },
+                            modifier = Modifier.padding(horizontal = controlsHorizontalPadding).then(
+                                if (landscapePlayer && sliderStyle != SliderStyle.DYNAMIC) Modifier.height(24.dp).offset(y = 6.dp) else Modifier),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(if (landscapePlayer) 0.dp else 4.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = controlsHorizontalPadding + 4.dp),
+                ) {
+                    Text(
+                        text = remember(elapsed / 1000) { makeTimeString(elapsed) },
+                        style = if (landscapePlayer) MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp) else MaterialTheme.typography.labelMedium,
+                        color = TextBackgroundColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    Text(
+                        text = remember(duration) { makeTimeString(duration) },
+                        style = if (landscapePlayer) MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp) else MaterialTheme.typography.labelMedium,
+                        color = TextBackgroundColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-
-            Spacer(Modifier.height(if (landscapePlayer) 0.dp else 4.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = controlsHorizontalPadding + 4.dp),
-            ) {
-                Text(
-                    text = makeTimeString(sliderPosition ?: effectivePosition),
-                    style = if (landscapePlayer) MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp) else MaterialTheme.typography.labelMedium,
-                    color = TextBackgroundColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                Text(
-                    text = if (duration != C.TIME_UNSET) makeTimeString(duration) else "",
-                    style = if (landscapePlayer) MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp) else MaterialTheme.typography.labelMedium,
-                    color = TextBackgroundColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
 
             Spacer(Modifier.height(mediaControlsSpacing))
@@ -1783,7 +1785,8 @@ fun BottomSheetPlayer(
             true -> {
                 PlayerLandscapeLayout(
                     artwork = {
-                        if (musicVideoRequested) MusicVideoDisplay(playerConnection.service, Modifier.fillMaxSize())
+                        if (musicVideoRequested) MusicVideoDisplay(playerConnection.service,
+                            Modifier.fillMaxSize().padding(top = WindowInsets.systemBars.asPaddingValues().calculateTopPadding() + 66.dp))
                         else LandscapeBackground(landscapeBackground, songColor, isPlaying && state.isExpanded)
                     },
                     controls = { mediaMetadata?.let { controlsContent(it) } },
@@ -1795,15 +1798,9 @@ fun BottomSheetPlayer(
                     targetValue = if (isFullScreen) 0.dp else WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 16.dp,
                     label = "bottomPadding",
                 )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier =
-                        Modifier
-                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                            .fillMaxSize()
-                            .verticalScroll(playerScrollState)
-                            .padding(top = 72.dp, bottom = bottomPadding),
-                ) {
+                PlayerPortraitLayout(musicVideoRequested, playerScrollState, bottomPadding) {
+                    val timeline = rememberPlayerLyrics(mediaMetadata?.id)
+                    val lyricsOffset = currentSong?.takeIf { it.song.id == mediaMetadata?.id }?.song?.lyricsOffset ?: 0
                     PlayerMediaSlot(
                         videoRequested = musicVideoRequested,
                         videoAspectRatio = musicVideoState.aspectRatio,
@@ -1812,19 +1809,18 @@ fun BottomSheetPlayer(
                         video = { MusicVideoDisplay(playerConnection.service, Modifier.fillMaxSize()) },
                         artwork = {
                         // Remember lambdas to prevent unnecessary recomposition
-                        val currentSliderPosition by rememberUpdatedState(sliderPosition)
-                        val sliderPositionProvider = remember { { currentSliderPosition } }
+                        val sliderPositionProvider = remember { { sliderPosition } }
                         val isExpandedProvider = remember(state) { { state.isExpanded } }
                         CoverLyricsFrame(enabled = coverLyricsEnabled && !showInlineLyrics,
                             modifier = Modifier.fillMaxSize(),
-                            lyrics = { mediaMetadata?.let { CoverLyricsDisplay(it, effectivePosition, TextBackgroundColor) } }) {
+                            lyrics = { mediaMetadata?.let { CoverLyricsDisplay(timeline, readPosition, lyricsOffset, TextBackgroundColor) } }) {
                         AnimatedContent(
                             targetState = showInlineLyrics,
                             label = "Lyrics",
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
                         ) { showLyrics ->
                             if (showLyrics) {
-                                mediaMetadata?.let { SongLyricsCard(it, effectivePosition, onSongOptions = ::showSongOptions, onSeekRequested = onLyricsSeek, lyricsAvailable = lyricsAvailable) }
+                                mediaMetadata?.let { SongLyricsCard(it, timeline, readPosition, lyricsOffset, onSongOptions = ::showSongOptions, onSeekRequested = onLyricsSeek, lyricsAvailable = lyricsAvailable) }
                             } else if (showCanvas) {
                                 Box(Modifier.fillMaxSize().clickable(onClickLabel = stringResource(R.string.s7_canvas_fullscreen)) { canvasFullscreen = true }) {
                                     IconButton(onClick = { canvasFullscreen = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
@@ -1851,7 +1847,7 @@ fun BottomSheetPlayer(
 
                     Spacer(Modifier.height(mediaControlsSpacing))
                     mediaMetadata?.let { song ->
-                        SongLyricsCard(song, effectivePosition, onSongOptions = ::showSongOptions, onSeekRequested = onLyricsSeek, lyricsAvailable = lyricsAvailable)
+                        SongLyricsCard(song, timeline, readPosition, lyricsOffset, onSongOptions = ::showSongOptions, onSeekRequested = onLyricsSeek, lyricsAvailable = lyricsAvailable)
                     }
                     if (canvasEnabled && canvasFailed) {
                         androidx.compose.material3.TextButton(onClick = { canvasFailed = false; canvasAttempt++ }) {
@@ -1860,7 +1856,7 @@ fun BottomSheetPlayer(
                     }
                     Spacer(Modifier.height(16.dp))
                     mediaMetadata?.let { song ->
-                        com.metrolist.music.ui.screens.artist.PlayerConcertCard(
+                        if (!com.metrolist.music.soundcloud.isSoundCloudId(song.id)) com.metrolist.music.ui.screens.artist.PlayerConcertCard(
                             song = song,
                             enabled = state.isExpanded,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -1881,16 +1877,18 @@ fun BottomSheetPlayer(
 
         if (mediaMetadata != null && !canvasFullscreen) {
             Box(Modifier.align(Alignment.TopCenter)) {
-                PlayerScrollHeader(mediaMetadata!!, if (landscapePlayer) 0f else headerFraction,
-                    if (landscapePlayer) Color.Transparent else if (showCanvas) Color.Black else androidx.compose.ui.graphics.lerp(songColor, Color.Black, .75f),
-                    currentSong?.song?.liked == true, effectiveIsPlaying,
-                    (effectivePosition.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f),
-                    onCollapse = { state.collapseSoft() }, onLike = playerConnection::toggleLike, onPlay = playerConnection::togglePlayPause,
-                    more = {
-                        IconButton(onClick = { showPlayerSettings = true }) {
-                            Icon(painterResource(if (landscapePlayer) R.drawable.settings else R.drawable.more_horiz), stringResource(R.string.s16_player_options), tint = Color.White)
-                        }
-                    }, landscape = landscapePlayer)
+                ScrollAwarePlayerHeader(playerScrollState, landscapePlayer) { headerFraction ->
+                    PlayerScrollHeader(mediaMetadata!!, headerFraction,
+                        if (landscapePlayer) Color.Transparent else if (showCanvas) Color.Black else androidx.compose.ui.graphics.lerp(songColor, Color.Black, .75f),
+                        currentSong?.song?.liked == true, effectiveIsPlaying,
+                        if (headerFraction == 0f) 0f else (effectivePosition.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f),
+                        onCollapse = { state.collapseSoft() }, onLike = playerConnection::toggleLike, onPlay = playerConnection::togglePlayPause,
+                        more = {
+                            IconButton(onClick = { showPlayerSettings = true }) {
+                                Icon(painterResource(if (landscapePlayer) R.drawable.settings else R.drawable.more_horiz), stringResource(R.string.s16_player_options), tint = Color.White)
+                            }
+                        }, landscape = landscapePlayer)
+                }
             }
         }
         if (showConnect) ConnectSheet(playerConnection.service.connectController,
@@ -2066,4 +2064,27 @@ fun InlineLyricsView(
             }
         }
     }
+}
+
+// Keep position ticks and scroll animations out of the parent playback controls.
+@Composable
+private fun PlayerProgressContent(position: () -> Long, content: @Composable (Long) -> Unit) {
+    content(position())
+}
+
+@Composable
+private fun ScrollAwarePlayerHeader(
+    scroll: androidx.compose.foundation.ScrollState,
+    landscape: Boolean,
+    content: @Composable (Float) -> Unit,
+) {
+    val threshold = with(LocalDensity.current) { (LocalConfiguration.current.screenHeightDp * 0.7f).dp.toPx() }
+    val distance = with(LocalDensity.current) { 64.dp.toPx() }
+    val target by remember(scroll, landscape, threshold, distance) {
+        derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
+            if (landscape) 0f else compactHeaderProgress(scroll.value.toFloat(), threshold, distance)
+        }
+    }
+    val fraction by animateFloatAsState(target, animationSpec = tween(140), label = "compactSongHeader")
+    content(if (landscape) 0f else fraction)
 }

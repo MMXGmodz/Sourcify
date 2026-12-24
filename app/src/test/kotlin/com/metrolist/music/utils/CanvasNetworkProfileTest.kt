@@ -30,7 +30,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -44,8 +47,22 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = android.app.Application::class)
 class CanvasNetworkProfileTest {
+    // Robolectric resets ConnectivityManager callbacks between tests but keeps static
+    // policy instances alive. Recreate both observers against this test's manager.
+    @Before
+    @After
+    fun resetNetworkObservers() {
+        for (type in listOf(CanvasNetworkPolicy::class.java, DataSaverPolicy::class.java)) {
+            val instance = type.getDeclaredField("instance").apply { isAccessible = true }
+            val policy = instance.get(null) ?: continue
+            val scope = type.getDeclaredField("scope").apply { isAccessible = true }
+            (scope.get(policy) as CoroutineScope).cancel()
+            instance.set(null, null)
+        }
+    }
+
     @Suppress("DEPRECATION")
-    @Test fun switchingFromWifiToMobileBlocksRemoteCanvasAndPreservesLocalSource() = runBlocking {
+    @Test fun switchingWifiOnlyOnAndOffUpdatesCanvasAndVideoGuardsAndPreservesLocalSource() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val previousPrefs = context.dataStore.data.first()
         try {
@@ -102,9 +119,12 @@ class CanvasNetworkProfileTest {
                 val initialLastIndex = observed.lastIndex
                 val beforeMobile = observed.size
                 connect(ConnectivityManager.TYPE_MOBILE, NetworkCapabilities.TRANSPORT_CELLULAR)
-                assertEquals(CanvasNetworkProfile(false, 240), withTimeout(3_000) {
+                assertEquals(CanvasNetworkProfile(true, 240), withTimeout(3_000) {
                     policy.profile.first { it.maxVideoHeight == 240 }
                 })
+                val videoPolicy = DataSaverPolicy.get(context)
+                withTimeout(3_000) { while (!videoPolicy.mayStreamVideo()) delay(10) }
+                assertTrue(policy.mayLoadRemote())
                 composeFrame()
                 composeFrame()
                 assertTrue("Composition must observe the mobile profile", observed.size > beforeMobile)
@@ -115,6 +135,8 @@ class CanvasNetworkProfileTest {
                 })
                 composeFrame()
                 composeFrame()
+                withTimeout(3_000) { while (videoPolicy.mayStreamVideo()) delay(10) }
+                assertFalse(policy.mayLoadRemote())
                 assertSame("Wi-Fi-only restrictions must keep local Canvas available", localSource, observed.last())
                 assertTrue("Network changes must never clear a local Canvas", observed.drop(initialLastIndex + 1).none { it == null })
             } finally {
@@ -134,8 +156,12 @@ class CanvasNetworkProfileTest {
             }
             val restoredPolicy = CanvasNetworkPolicy.get(context)
             val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            val expected = CanvasNetworkProfile(restoredPolicy.mayLoadRemote(), canvasVideoHeight(previousPrefs, networkUsesMobileQuality(manager)))
-            withTimeout(3_000) { restoredPolicy.profile.first { it == expected } }
+            val network = DataSaverPolicy.get(context).currentConnection()
+            val expected = canvasNetworkProfile(previousPrefs, network.unmeteredLan, network.mobileQuality)
+            withTimeout(3_000) {
+                restoredPolicy.profile.first { it == expected }
+                while (restoredPolicy.mayLoadRemote() != expected.remoteAllowed) delay(10)
+            }
         }
     }
 }
