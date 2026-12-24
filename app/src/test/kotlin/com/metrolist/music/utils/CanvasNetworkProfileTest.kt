@@ -32,6 +32,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -45,6 +47,20 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = android.app.Application::class)
 class CanvasNetworkProfileTest {
+    // Robolectric resets ConnectivityManager callbacks between tests but keeps static
+    // policy instances alive. Recreate both observers against this test's manager.
+    @Before
+    @After
+    fun resetNetworkObservers() {
+        for (type in listOf(CanvasNetworkPolicy::class.java, DataSaverPolicy::class.java)) {
+            val instance = type.getDeclaredField("instance").apply { isAccessible = true }
+            val policy = instance.get(null) ?: continue
+            val scope = type.getDeclaredField("scope").apply { isAccessible = true }
+            (scope.get(policy) as CoroutineScope).cancel()
+            instance.set(null, null)
+        }
+    }
+
     @Suppress("DEPRECATION")
     @Test fun switchingWifiOnlyOnAndOffUpdatesCanvasAndVideoGuardsAndPreservesLocalSource() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
