@@ -132,48 +132,46 @@ private val sharedCanvasResolver by lazy { AutomaticCanvasResolver() }
 
 internal suspend fun resolveCanvasForDownload(song: MediaMetadata): CanvasVideoSource? = sharedCanvasResolver.resolve(song)
 
+/**
+ * Keeps the source while paused: dropping it releases and rebuilds the video player on the main
+ * thread at every app switch. Resolving again on resume still replaces expired stream URLs.
+ */
 @Composable
-internal fun rememberAutomaticCanvas(
-    song: MediaMetadata?,
-    enabled: Boolean,
-    resolver: AutomaticCanvasResolver = sharedCanvasResolver,
-): CanvasVideoSource? {
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val profile by CanvasNetworkPolicy.get(LocalContext.current).profile.collectAsStateWithLifecycle()
-    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    // Keep the source while paused: dropping it releases and rebuilds the video player on the main
-    // thread at every app switch. Resolving again on resume still replaces expired stream URLs.
-    val result by produceState<Triple<String, CanvasNetworkProfile, CanvasVideoSource?>?>(null, song?.id, enabled, resumed, profile) {
-        if (song == null || !enabled) value = null
-        else if (resumed) {
-            val source = withContext(Dispatchers.IO) { resolver.resolve(song, profile.maxVideoHeight, profile.remoteAllowed) }
-            value = Triple(song.id, profile, source)
-        }
+internal fun <K : Any> rememberCanvasAcrossAppSwitch(key: K?, enabled: Boolean, resolve: suspend () -> CanvasVideoSource?): CanvasVideoSource? {
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val resumed = state.isAtLeast(Lifecycle.State.RESUMED)
+    val result by produceState<Pair<K, CanvasVideoSource?>?>(null, key, enabled, resumed) {
+        if (key == null || !enabled) value = null
+        else if (resumed) value = key to resolve()
     }
-    return result?.takeIf { enabled && it.first == song?.id && it.second == profile }?.third
+    return result?.takeIf { enabled && it.first == key }?.second
+}
+
+@Composable
+internal fun rememberAutomaticCanvas(song: MediaMetadata?, enabled: Boolean): CanvasVideoSource? {
+    val profile by CanvasNetworkPolicy.get(LocalContext.current).profile.collectAsStateWithLifecycle()
+    return rememberCanvasAcrossAppSwitch(song?.let { it.id to profile }, enabled) {
+        song?.let { withContext(Dispatchers.IO) { sharedCanvasResolver.resolve(it, profile.maxVideoHeight, profile.remoteAllowed) } }
+    }
 }
 
 @Composable
 internal fun rememberSelectedCanvas(selection: CanvasSelection?, enabled: Boolean): CanvasVideoSource? {
-    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val profile by CanvasNetworkPolicy.get(LocalContext.current).profile.collectAsStateWithLifecycle()
     val ownVideo = selection?.uri?.scheme in listOf("content", "file")
     val requestProfile = profile.takeUnless { ownVideo }
-    val resumed = state.isAtLeast(Lifecycle.State.RESUMED)
-    val source by produceState<Triple<CanvasSelection, CanvasNetworkProfile?, CanvasVideoSource?>?>(null, selection, enabled, resumed, requestProfile) {
-        if (selection == null || !enabled) value = null
-        else if (resumed) {
-            val resolved = if (selection.uri != null) CanvasVideoSource(selection.uri, selection.startMs, selection.endMs)
-            else withContext(Dispatchers.IO) {
+    return rememberCanvasAcrossAppSwitch(selection?.let { it to requestProfile }, enabled) {
+        when {
+            selection == null -> null
+            selection.uri != null -> CanvasVideoSource(selection.uri, selection.startMs, selection.endMs)
+            else -> withContext(Dispatchers.IO) {
                 try {
                     resolveSelectedCanvasVideo(requireNotNull(selection.videoId), profile.maxVideoHeight, profile.remoteAllowed)?.copy(clipStartMs = selection.startMs, clipEndMs = selection.endMs)
                 } catch (error: CancellationException) { throw error }
                 catch (_: Exception) { null }
             }
-            value = Triple(selection, requestProfile, resolved)
         }
     }
-    return source?.takeIf { enabled && it.first == selection && it.second == requestProfile }?.third
 }
 
 private val manualCanvasResolver by lazy { AutomaticCanvasResolver(search = { emptyList() }) }
