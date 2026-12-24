@@ -88,7 +88,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.fastForEachReversed
 import androidx.compose.ui.util.fastSumBy
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import timber.log.Timber
@@ -158,11 +157,6 @@ private fun AutoPlaylistScreenContent(
         }
 
     val songs by viewModel.likedSongs.collectAsStateWithLifecycle(null)
-    val mutableSongs =
-        remember {
-            mutableStateListOf<Song>()
-        }
-
     var isSearching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf(TextFieldValue()) }
     val focusRequester = remember { FocusRequester() }
@@ -352,10 +346,6 @@ private fun AutoPlaylistScreenContent(
     }
 
     LaunchedEffect(songs) {
-        mutableSongs.apply {
-            clear()
-            songs?.let { addAll(it) }
-        }
         if (songs?.isEmpty() == true) return@LaunchedEffect
         downloadUtil.downloads.collect { downloads ->
             downloadState =
@@ -463,23 +453,26 @@ private fun AutoPlaylistScreenContent(
         }
     }
 
+    var source by rememberSaveable(playlistId) { mutableStateOf(PlaylistSource.ALL) }
+    val sourceSongs = remember(songs, source) {
+        val tracks = songs.orEmpty()
+        if (source == PlaylistSource.ALL) tracks else tracks.filter { source.matches(it.song) }
+    }
     val filteredSongs =
-        remember(songs, query) {
+        remember(sourceSongs, query.text) {
             if (query.text.isEmpty()) {
-                songs ?: emptyList()
+                sourceSongs
             } else {
-                songs?.filter { song ->
+                sourceSongs.filter { song ->
                     song.song.title.contains(query.text, true) ||
                         song.artists.any { it.name.contains(query.text, true) }
-                } ?: emptyList()
+                }
             }
         }
 
     LaunchedEffect(filteredSongs) {
-        selection.fastForEachReversed { songId ->
-            if (filteredSongs.find { it.id == songId } == null) {
-                selection.remove(songId)
-            }
+        if (selection.isNotEmpty()) {
+            selection.retainAll(filteredSongs.mapTo(hashSetOf()) { it.id })
         }
 
         if (selectionAnchorSongId != null && filteredSongs.none { it.id == selectionAnchorSongId }) {
@@ -499,7 +492,7 @@ private fun AutoPlaylistScreenContent(
         onBack = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },
         onSearch = { isSearching = true },
-        onPlay = { songs?.takeIf { it.isNotEmpty() }?.let {
+        onPlay = { filteredSongs.takeIf { it.isNotEmpty() }?.let {
             playerConnection.playQueue(MappedListQueue(title = playlist, items = it, toMediaItem = { song -> song.toMediaItem() }))
         } },
         modifier =
@@ -545,6 +538,7 @@ private fun AutoPlaylistScreenContent(
                                 playlistId = playlistId,
                                 name = playlist,
                                 songs = songs!!,
+                                playSongs = sourceSongs,
                                 likeLength = likeLength,
                                 downloadState = downloadState,
                                 onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
@@ -574,10 +568,12 @@ private fun AutoPlaylistScreenContent(
                                 },
                                 modifier = Modifier.weight(1f),
                             )
+                            PlaylistSourceFilter(source, onChange = { source = it })
                         }
                     }
                 }
 
+                if (source != PlaylistSource.ALL && filteredSongs.isEmpty()) item { EmptyPlaylistFilter() }
                 if (filteredSongs.isNotEmpty()) {
                     itemsIndexed(
                         items = filteredSongs,
@@ -633,9 +629,9 @@ private fun AutoPlaylistScreenContent(
                                                 playerConnection.playQueue(
                                                     MappedListQueue(
                                                         title = playlist,
-                                                        items = songs!!,
+                                                        items = filteredSongs,
                                                         toMediaItem = { it.toMediaItem() },
-                                                        startIndex = songs!!.indexOfFirst { it.id == song.id },
+                                                        startIndex = index,
                                                     ),
                                                 )
                                             }
@@ -862,6 +858,7 @@ private fun AutoPlaylistHeader(
     playlistId: String,
     name: String,
     songs: List<Song>,
+    playSongs: List<Song> = songs,
     likeLength: Int,
     downloadState: Int,
     onShowRemoveDownloadDialog: () -> Unit,
@@ -936,7 +933,7 @@ private fun AutoPlaylistHeader(
                         AutoPlaylistMenu(
                             playlistId = playlistId,
                             downloadState = downloadState,
-                            onQueue = { playerConnection.addToQueue(songs.map { it.toMediaItem() }) },
+                            onQueue = { playerConnection.addToQueue(playSongs.map { it.toMediaItem() }) },
                             onDownload = {
                                 when (downloadState) {
                                     Download.STATE_COMPLETED -> onShowRemoveDownloadDialog()
@@ -969,11 +966,12 @@ private fun AutoPlaylistHeader(
             Spacer(modifier = Modifier.weight(1f))
 
             IconButton(
+                enabled = playSongs.isNotEmpty(),
                 onClick = {
                     playerConnection.playQueue(
                         MappedListQueue(
                             title = name,
-                            items = songs,
+                            items = playSongs,
                                 shuffle = true,
                                 toMediaItem = { it.toMediaItem() },
                         ),
@@ -992,11 +990,12 @@ private fun AutoPlaylistHeader(
             Spacer(modifier = Modifier.width(10.dp))
 
             Surface(
+                enabled = playSongs.isNotEmpty(),
                 onClick = {
                     playerConnection.playQueue(
                         MappedListQueue(
                             title = name,
-                            items = songs,
+                            items = playSongs,
                             toMediaItem = { it.toMediaItem() },
                         ),
                     )

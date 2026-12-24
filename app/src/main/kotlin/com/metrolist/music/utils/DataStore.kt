@@ -8,6 +8,10 @@ package com.metrolist.music.utils
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -19,9 +23,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import com.metrolist.music.extensions.toEnum
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.properties.ReadOnlyProperty
@@ -92,6 +94,19 @@ inline fun <reified T : Enum<T>> enumPreference(
     defaultValue: T,
 ) = ReadOnlyProperty<Any?, T> { _, _ -> context.dataStore[key].toEnum(defaultValue) }
 
+// A single subscription for the activity, even when many visible rows use the same setting.
+internal val LocalPreferences = staticCompositionLocalOf<State<Preferences?>?> { null }
+
+@PublishedApi
+@Composable
+internal fun <T> rememberSetting(key: Preferences.Key<T>): State<T?> {
+    val preferences = LocalPreferences.current
+        ?: LocalContext.current.dataStore.data.collectAsStateWithLifecycle(initialValue = null)
+    return remember(preferences, key) {
+        derivedStateOf(structuralEqualityPolicy()) { preferences.value?.get(key) }
+    }
+}
+
 @Composable
 fun <T> rememberPreference(
     key: Preferences.Key<T>,
@@ -100,17 +115,11 @@ fun <T> rememberPreference(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val state =
-        remember {
-            context.dataStore.data
-                .map { it[key] ?: defaultValue }
-                .distinctUntilChanged()
-        }.collectAsStateWithLifecycle(defaultValue)
-
-    return remember {
+    val state = rememberSetting(key)
+    return remember(context, state, defaultValue) {
         object : MutableState<T> {
             override var value: T
-                get() = state.value
+                get() = state.value ?: defaultValue
                 set(value) {
                     coroutineScope.launch {
                         context.safeDataStoreEdit {
@@ -134,17 +143,11 @@ inline fun <reified T : Enum<T>> rememberEnumPreference(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val state =
-        remember {
-            context.dataStore.data
-                .map { it[key].toEnum(defaultValue = defaultValue) }
-                .distinctUntilChanged()
-        }.collectAsStateWithLifecycle(defaultValue)
-
-    return remember {
+    val state = rememberSetting(key)
+    return remember(context, state, defaultValue) {
         object : MutableState<T> {
             override var value: T
-                get() = state.value
+                get() = state.value.toEnum(defaultValue)
                 set(value) {
                     coroutineScope.launch {
                         context.safeDataStoreEdit {

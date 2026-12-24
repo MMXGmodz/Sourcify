@@ -209,6 +209,7 @@ import com.metrolist.music.utils.SyncUtils
 import com.metrolist.music.utils.ArtistNameAliases
 import com.metrolist.music.utils.Updater
 import com.metrolist.music.utils.UpdateNotifications
+import com.metrolist.music.utils.LocalPreferences
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.safeDataStoreEdit
 import com.metrolist.music.utils.get
@@ -285,6 +286,7 @@ class MainActivity : FragmentActivity() {
     private var playerConnectionSnapshot by mutableStateOf<PlayerConnection?>(null)
 
     private var isServiceBound = false
+    private var notificationPermissionRequested = false
 
     private val serviceConnection =
         object : ServiceConnection {
@@ -326,7 +328,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         // Request notification permission on Android 13+
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionRequested) {
+            notificationPermissionRequested = true
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1000)
             }
@@ -482,7 +485,11 @@ class MainActivity : FragmentActivity() {
             dataStore.data.collect { videoPipEnabled = it[com.metrolist.music.constants.MusicVideoPipEnabledKey] ?: true }
         }
         setContent {
-            CompositionLocalProvider(com.metrolist.music.ui.player.LocalMusicVideoPresentation provides videoPresentation) {
+            val preferences = dataStore.data.collectAsStateWithLifecycle(initialValue = null)
+            CompositionLocalProvider(
+                LocalPreferences provides preferences,
+                com.metrolist.music.ui.player.LocalMusicVideoPresentation provides videoPresentation,
+            ) {
                 Box(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (videoPresentation.inPip) 0f else 1f }
                         .then(if (videoPresentation.inPip || videoPresentation.fullscreen != null) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -522,8 +529,11 @@ class MainActivity : FragmentActivity() {
                 return@LaunchedEffect
             }
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                kotlinx.coroutines.delay(1_500)
                 val preferences = dataStore.data.first()
-                val (release, hasUpdate) = Updater.checkForUpdate().getOrNull() ?: (null to false)
+                val (release, hasUpdate) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    Updater.checkForUpdate().getOrNull() ?: (null to false)
+                }
                 val update = release?.takeIf {
                     hasUpdate && Updater.getDownloadUrlForCurrentVariant(it) != null
                 }?.let(::AvailableUpdate)
@@ -728,7 +738,7 @@ class MainActivity : FragmentActivity() {
                 val accountImageUrl by homeViewModel.accountImageUrl.collectAsStateWithLifecycle()
                 val profileName by homeViewModel.accountName.collectAsStateWithLifecycle()
                 val profileCookie by rememberPreference(com.metrolist.music.constants.InnerTubeCookieKey, "")
-                val profileLoggedIn = "SAPISID" in com.metrolist.innertube.utils.parseCookieString(profileCookie)
+                val profileLoggedIn = remember(profileCookie) { "SAPISID" in com.metrolist.innertube.utils.parseCookieString(profileCookie) }
                 val profileDrawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val (previousTab, setPreviousTab) = rememberSaveable { mutableStateOf("home") }

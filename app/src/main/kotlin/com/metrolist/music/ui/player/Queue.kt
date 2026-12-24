@@ -223,17 +223,18 @@ fun Queue(
         val queueTitle by playerConnection.queueTitle.collectAsStateWithLifecycle()
         val queueWindows by playerConnection.queueWindows.collectAsStateWithLifecycle()
         val automix by playerConnection.service.automixItems.collectAsStateWithLifecycle()
-        val mutableQueueWindows = remember { mutableStateListOf<Timeline.Window>() }
-        val queueLength =
-            remember(queueWindows) {
-                queueWindows.sumOf { it.mediaItem.metadata!!.duration }
+        val historyStart = queueHistoryStart(currentWindowIndex, queueWindows.size)
+        val mutableQueueWindows = remember(queueWindows, historyStart) {
+            mutableStateListOf<Timeline.Window>().apply {
+                addAll(queueWindows.subList(historyStart, queueWindows.size))
             }
+        }
 
         val coroutineScope = rememberCoroutineScope()
 
         val headerItems = 1
         val lazyListState = rememberLazyListState()
-        var dragInfo by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+        var dragInfo by remember(queueWindows, historyStart) { mutableStateOf<Pair<Int, Int>?>(null) }
 
         val currentPlayingUid =
             remember(currentWindowIndex, queueWindows) {
@@ -256,6 +257,7 @@ fun Queue(
                             ),
                         ).asPaddingValues(),
             ) { from, to ->
+                if (mutableQueueWindows.isEmpty()) return@rememberReorderableLazyListState
                 val currentDragInfo = dragInfo
                 dragInfo =
                     if (currentDragInfo == null) {
@@ -273,8 +275,8 @@ fun Queue(
         LaunchedEffect(reorderableState.isAnyItemDragging) {
             if (!reorderableState.isAnyItemDragging) {
                 dragInfo?.let { (from, to) ->
-                    val safeFrom = (from - headerItems).coerceIn(0, queueWindows.lastIndex)
-                    val safeTo = (to - headerItems).coerceIn(0, queueWindows.lastIndex)
+                    val safeFrom = (historyStart + from - headerItems).coerceIn(historyStart, queueWindows.lastIndex)
+                    val safeTo = (historyStart + to - headerItems).coerceIn(historyStart, queueWindows.lastIndex)
 
                     if (!playerConnection.player.shuffleModeEnabled) {
                         playerConnection.player.moveMediaItem(safeFrom, safeTo)
@@ -295,16 +297,15 @@ fun Queue(
             }
         }
 
-        LaunchedEffect(queueWindows) {
-            mutableQueueWindows.apply {
-                clear()
-                addAll(queueWindows)
+        LaunchedEffect(queueWindows, historyStart) {
+            if (selection.isNotEmpty()) {
+                selection.retainAll(mutableQueueWindows.mapTo(hashSetOf()) { it.mediaItem.mediaId })
             }
         }
 
-        LaunchedEffect(mutableQueueWindows, currentWindowIndex) {
-            if (currentWindowIndex != -1) {
-                lazyListState.scrollToItem(currentWindowIndex)
+        LaunchedEffect(currentWindowIndex) {
+            if (currentWindowIndex >= 0) {
+                lazyListState.scrollToItem(currentWindowIndex - historyStart)
             }
         }
 
@@ -365,10 +366,9 @@ fun Queue(
                                                 duration = SnackbarDuration.Short,
                                             )
                                         if (snackbarResult == SnackbarResult.ActionPerformed) {
-                                            playerConnection.player.addMediaItem(currentItem.mediaItem)
-                                            playerConnection.player.moveMediaItem(
-                                                mutableQueueWindows.size,
-                                                currentItem.firstPeriodIndex,
+                                            playerConnection.player.addMediaItem(
+                                                currentItem.firstPeriodIndex.coerceIn(0, playerConnection.player.mediaItemCount),
+                                                currentItem.mediaItem,
                                             )
                                         }
                                     }
@@ -453,7 +453,7 @@ fun Queue(
                                                     if (inSelectMode) {
                                                         onCheckedChange(window.mediaItem.mediaId !in selection)
                                                     } else if (!isListenTogetherGuest) {
-                                                        if (index == currentWindowIndex) {
+                                                        if (isActive) {
                                                             if (isCasting) {
                                                                 if (castIsPlaying) {
                                                                     castHandler?.pause()
@@ -790,3 +790,7 @@ private fun PlayerQueueButton(
         }
     }
 }
+
+
+internal fun queueHistoryStart(currentIndex: Int, size: Int): Int =
+    if (currentIndex in 0 until size) (currentIndex - 3).coerceAtLeast(0) else 0

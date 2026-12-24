@@ -153,12 +153,17 @@ private fun OnlinePlaylistScreenContent(
     var isSearching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
 
+    var source by rememberSaveable(viewModel) { mutableStateOf(PlaylistSource.ALL) }
+    val sourceSongs = remember(songs, source) {
+        val tracks = songs
+        if (source == PlaylistSource.ALL) tracks else tracks.filter { source.matches(it.id, it.isVideoSong) }
+    }
     val filteredSongs =
-        remember(songs, query) {
+        remember(sourceSongs, query.text) {
             if (query.text.isEmpty()) {
-                songs.mapIndexed { i, s -> i to s }
+                sourceSongs.mapIndexed { i, s -> i to s }
             } else {
-                songs.mapIndexed { i, s -> i to s }.filter {
+                sourceSongs.mapIndexed { i, s -> i to s }.filter {
                     it.second.title.contains(query.text, true) ||
                         it.second.artists.fastAny { a -> a.name.contains(query.text, true) }
                 }
@@ -208,9 +213,9 @@ private fun OnlinePlaylistScreenContent(
         onBackLongClick = { navController.backToMain() },
         onSearch = { isSearching = true },
         playEnabled = !isListenTogetherGuest,
-        onPlay = { playlist?.let { item -> if (!isListenTogetherGuest && songs.isNotEmpty()) {
+        onPlay = { playlist?.let { item -> if (!isListenTogetherGuest && sourceSongs.isNotEmpty()) {
             playerConnection.playQueue(YouTubePlaylistQueue(playlistId = item.id, playlistTitle = item.title,
-                initialSongs = songs, initialContinuation = viewModel.continuation))
+                initialSongs = sourceSongs, initialContinuation = viewModel.continuation.takeIf { source == PlaylistSource.ALL }))
         } } },
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -284,15 +289,24 @@ private fun OnlinePlaylistScreenContent(
                             OnlinePlaylistHeader(
                                 playlist = playlist,
                                 songs = songs,
+                                playSongs = sourceSongs,
                                 dbPlaylist = dbPlaylist,
                                 coroutineScope = coroutineScope,
-                                continuation = viewModel.continuation,
+                                continuation = viewModel.continuation.takeIf { source == PlaylistSource.ALL },
                                 isPodcastPlaylist = isPodcastPlaylist,
                                 modifier = Modifier.animateItem(),
                             )
                         }
                     }
 
+                    if (!isPodcastPlaylist) {
+                        item(key = "playlist_source") {
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp)) {
+                                PlaylistSourceFilter(source, onChange = { source = it }, youtubeOnly = true)
+                            }
+                        }
+                        if (source != PlaylistSource.ALL && filteredSongs.isEmpty()) item { EmptyPlaylistFilter() }
+                    }
                     itemsIndexed(filteredSongs) { index, (_, songItem) ->
                         val onCheckedChange: (Boolean) -> Unit = {
                             if (it) {
@@ -322,7 +336,7 @@ private fun OnlinePlaylistScreenContent(
                                                         playlistId = playlist.id,
                                                         playlistTitle = playlist.title,
                                                         initialSongs = filteredSongs.map { it.second },
-                                                        initialContinuation = viewModel.continuation,
+                                                        initialContinuation = viewModel.continuation.takeIf { source == PlaylistSource.ALL },
                                                         startIndex = index,
                                                     ),
                                                 )
@@ -521,6 +535,7 @@ private fun OnlinePlaylistScreenContent(
 private fun OnlinePlaylistHeader(
     playlist: PlaylistItem,
     songs: List<SongItem>,
+    playSongs: List<SongItem>,
     dbPlaylist: Playlist?,
     coroutineScope: CoroutineScope,
     continuation: String?,
@@ -678,12 +693,12 @@ private fun OnlinePlaylistHeader(
 
                 Surface(
                     onClick = {
-                        if (!isListenTogetherGuest && songs.isNotEmpty()) {
+                        if (!isListenTogetherGuest && playSongs.isNotEmpty()) {
                             playerConnection.playQueue(
                                 YouTubePlaylistQueue(
                                     playlistId = playlist.id,
                                     playlistTitle = playlist.title,
-                                    initialSongs = songs,
+                                    initialSongs = playSongs,
                                     initialContinuation = continuation,
                                 ),
                             )

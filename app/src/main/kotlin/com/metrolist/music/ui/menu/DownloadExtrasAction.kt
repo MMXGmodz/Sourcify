@@ -16,17 +16,17 @@ import com.metrolist.music.ui.component.Material3MenuItemData
 internal fun DownloadExtrasAction(id: String) {
     val util = LocalDownloadUtil.current
     val download by util.getDownload(id).collectAsStateWithLifecycle(initialValue = null)
-    val pending by util.extraDownloads.collectAsStateWithLifecycle()
+    val pending by remember(util, id) { util.extraDownloadPending(id) }.collectAsStateWithLifecycle(initialValue = false)
     if (download?.state != Download.STATE_COMPLETED) return
     val soundcloud = com.metrolist.music.soundcloud.isSoundCloudId(id)
     Material3MenuGroup(listOf(Material3MenuItemData(
         title = { Text(stringResource(if (soundcloud) R.string.sc_offline_audio_file else R.string.sourcify_offline_extras)) },
         description = { Text(stringResource(when {
-            id in pending -> R.string.sourcify_offline_extras_loading
+            pending -> R.string.sourcify_offline_extras_loading
             soundcloud -> R.string.sc_offline_audio_file_description
             else -> R.string.sourcify_offline_extras_description
         })) },
         icon = { Icon(painterResource(R.drawable.offline), null) },
-        onClick = { if (id !in pending) util.requestCompanionDownload(id) },
+        onClick = { if (!pending) util.requestCompanionDownload(id) },
     )))
 }

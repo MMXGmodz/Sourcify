@@ -21,10 +21,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
@@ -60,11 +62,12 @@ constructor(
                             database.searchPlaylists(query, PREVIEW_SIZE),
                         ) { songs, albums, artists, playlists ->
                             val filteredSongs = if (hideVideoSongs) songs.filter { !it.song.isVideo } else songs
-                            val localSongs = filteredSongs.map { it }
-                            val localAlbums = albums.map { it }
-                            val localArtists = artists.map { it }
-                            val localPlaylists = playlists.map { it }
-                            localSongs + localAlbums + localArtists + localPlaylists
+                            buildList<LocalItem> {
+                                addAll(filteredSongs)
+                                addAll(albums)
+                                addAll(artists)
+                                addAll(playlists)
+                            }
                         }
 
                     LocalFilter.SONG -> database.searchSongs(query).map { songs ->
@@ -89,7 +92,7 @@ constructor(
                     )
                 }
             }
-        }.stateIn(
+        }.flowOn(Dispatchers.Default).stateIn(
             viewModelScope,
             SharingStarted.Lazily,
             LocalSearchResult("", filter.value, emptyMap())

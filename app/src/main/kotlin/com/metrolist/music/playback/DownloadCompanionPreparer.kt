@@ -86,7 +86,7 @@ internal class DownloadCompanionPreparer(
             (selectedCanvas != null || context.dataStore.get(AutomaticCanvasKey, true)) &&
             store.playbackSelection(id, selectedCanvas)?.uri?.scheme !in setOf("file", "content")
         val retryAfter = if (needsCanvas) 15 * 60_000L else 86_400_000L
-        if (!hasDownloadInternet(context) || (!force && System.currentTimeMillis() - store.lastAttempt(id, wifiSync) < retryAfter)) return@withContext true
+        if (!force && System.currentTimeMillis() - store.lastAttempt(id, wifiSync) < retryAfter) return@withContext true
         val policy = DownloadNetworkPolicy.get(context)
         val allowed = if (wifiSync) policy.offlineSyncAllowed else policy.allowed
         if (!(if (wifiSync) policy.maySyncOfflineData() else policy.mayDownload())) return@withContext false

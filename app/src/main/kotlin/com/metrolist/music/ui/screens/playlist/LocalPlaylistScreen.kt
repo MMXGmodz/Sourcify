@@ -98,7 +98,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastForEachIndexed
-import androidx.compose.ui.util.fastForEachReversed
 import androidx.compose.ui.util.fastSumBy
 import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -209,12 +208,17 @@ private fun LocalPlaylistScreenContent(
         mutableStateOf(TextFieldValue())
     }
 
+    var source by rememberSaveable(viewModel.playlistId) { mutableStateOf(PlaylistSource.ALL) }
+    val sourceSongs = remember(songs, source) {
+        val tracks = songs
+        if (source == PlaylistSource.ALL) tracks else tracks.filter { source.matches(it.song.song) }
+    }
     val filteredSongs =
-        remember(songs, query) {
+        remember(sourceSongs, query.text) {
             if (query.text.isEmpty()) {
-                songs
+                sourceSongs
             } else {
-                songs.filter { song ->
+                sourceSongs.filter { song ->
                     song.song.song.title
                         .contains(query.text, ignoreCase = true) ||
                         song.song.artists
@@ -259,15 +263,13 @@ private fun LocalPlaylistScreenContent(
     val editable: Boolean = playlist?.playlist?.isEditable == true
     val coverEditor = playlist?.let { rememberPlaylistCoverEditor(it, snackbarHostState) }
 
-    LaunchedEffect(songs) {
-        selection.fastForEachReversed { mapId ->
-            if (songs.find { it.map.id == mapId } == null) {
-                selection.remove(Integer.valueOf(mapId))
-            }
+    LaunchedEffect(filteredSongs) {
+        if (selection.isNotEmpty()) {
+            selection.retainAll(filteredSongs.mapTo(hashSetOf()) { it.map.id })
         }
 
-        if (selectionAnchorMapId != null && songs.none { it.map.id == selectionAnchorMapId }) {
-            selectionAnchorMapId = songs.firstOrNull { it.map.id in selection }?.map?.id
+        if (selectionAnchorMapId != null && filteredSongs.none { it.map.id == selectionAnchorMapId }) {
+            selectionAnchorMapId = filteredSongs.firstOrNull { it.map.id in selection }?.map?.id
         }
     }
 
@@ -501,7 +503,7 @@ private fun LocalPlaylistScreenContent(
                             else -> songs.forEach { downloadUtil.download(it.song) }
                         }
                     },
-                    onQueue = { playerConnection.addToQueue(items = songs.map { it.song.toMediaItem() }) },
+                    onQueue = { playerConnection.addToQueue(items = sourceSongs.map { it.song.toMediaItem() }) },
                     onDismiss = menuState::dismiss,
                 )
             }
@@ -515,8 +517,8 @@ private fun LocalPlaylistScreenContent(
         onBackLongClick = { navController.backToMain() },
         onSearch = { isSearching = true },
         onMore = openPlaylistOptions,
-        onPlay = { if (songs.isNotEmpty()) {
-            playerConnection.playQueue(MappedListQueue(title = playlist?.playlist?.name.orEmpty(), items = songs, toMediaItem = { it.song.toMediaItem() }))
+        onPlay = { if (filteredSongs.isNotEmpty()) {
+            playerConnection.playQueue(MappedListQueue(title = playlist?.playlist?.name.orEmpty(), items = filteredSongs, toMediaItem = { it.song.toMediaItem() }))
         } },
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -548,6 +550,7 @@ private fun LocalPlaylistScreenContent(
                             LocalPlaylistHeader(
                                 playlist = playlist,
                                 songs = songs,
+                                playSongs = sourceSongs,
                                 onlinePlaylist = onlinePlaylist,
                                 onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
                                 coverThumbnail = coverEditor?.thumbnail,
@@ -580,7 +583,8 @@ private fun LocalPlaylistScreenContent(
                                 },
                                 modifier = Modifier.weight(1f),
                             )
-                            if (editable) {
+                            PlaylistSourceFilter(source, onChange = { source = it })
+                            if (editable && source == PlaylistSource.ALL) {
                                 IconButton(
                                     onClick = { locked = !locked },
                                     modifier = Modifier.padding(horizontal = 6.dp),
@@ -596,7 +600,8 @@ private fun LocalPlaylistScreenContent(
                 }
             }
 
-            val displayedSongs = if (isSearching) filteredSongs else mutableSongs
+            val displayedSongs = if (isSearching || source != PlaylistSource.ALL) filteredSongs else mutableSongs
+            if (source != PlaylistSource.ALL && filteredSongs.isEmpty()) item { EmptyPlaylistFilter() }
 
             itemsIndexed(
                 items = displayedSongs,
@@ -691,7 +696,7 @@ private fun LocalPlaylistScreenContent(
                                         )
                                     }
 
-                                    if (sortType == PlaylistSongSortType.CUSTOM && !locked && !inSelectMode && !isSearching && editable) {
+                                    if (sortType == PlaylistSongSortType.CUSTOM && !locked && !inSelectMode && !isSearching && source == PlaylistSource.ALL && editable) {
                                         IconButton(
                                             onClick = { },
                                             modifier = Modifier.draggableHandle(),
@@ -717,9 +722,9 @@ private fun LocalPlaylistScreenContent(
                                                 playerConnection.playQueue(
                                                     MappedListQueue(
                                                         title = playlist!!.playlist.name,
-                                                        items = songs,
+                                                        items = filteredSongs,
                                                         toMediaItem = { it.song.toMediaItem() },
-                                                        startIndex = songs.indexOfFirst { it.map.id == song.map.id },
+                                                        startIndex = index,
                                                     ),
                                                 )
                                             }
@@ -855,13 +860,13 @@ private fun LocalPlaylistScreenContent(
             actions = {
                 if (inSelectMode) {
                     Checkbox(
-                        checked = selection.size == songs.size && selection.isNotEmpty(),
+                        checked = selection.size == filteredSongs.size && selection.isNotEmpty(),
                         onCheckedChange = {
-                            if (selection.size == songs.size) {
+                            if (selection.size == filteredSongs.size) {
                                 selection.clear()
                             } else {
                                 selection.clear()
-                                selection.addAll(songs.map { it.map.id })
+                                selection.addAll(filteredSongs.map { it.map.id })
                             }
                         },
                     )
@@ -919,6 +924,7 @@ private fun LocalPlaylistScreenContent(
 fun LocalPlaylistHeader(
     playlist: Playlist,
     songs: List<PlaylistSong>,
+    playSongs: List<PlaylistSong> = songs,
     onlinePlaylist: PlaylistItem?,
     onShowRemoveDownloadDialog: () -> Unit,
     coverThumbnail: String?,
@@ -1140,11 +1146,12 @@ fun LocalPlaylistHeader(
                 Spacer(modifier = Modifier.weight(1f))
 
                 IconButton(
+                    enabled = playSongs.isNotEmpty(),
                     onClick = {
                         playerConnection.playQueue(
                             MappedListQueue(
                                 title = playlist.playlist.name,
-                                items = songs,
+                                items = playSongs,
                                 shuffle = true,
                                 toMediaItem = { it.song.toMediaItem() },
                             ),
@@ -1163,11 +1170,12 @@ fun LocalPlaylistHeader(
                 Spacer(modifier = Modifier.size(10.dp))
 
                 Surface(
+                    enabled = playSongs.isNotEmpty(),
                     onClick = {
                         playerConnection.playQueue(
                             MappedListQueue(
                                 title = playlist.playlist.name,
-                                items = songs,
+                                items = playSongs,
                                 toMediaItem = { it.song.toMediaItem() },
                             ),
                         )

@@ -15,6 +15,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class DownloadFlowCacheTest {
+    @Test fun startupSnapshotCannotReplaceLiveProgressOrAnIncomingDownload() {
+        fun item(id: String, state: Int) = Download(DownloadRequest.Builder(id, Uri.parse("https://example.com/$id")).build(), state, 0, 0, 100, 0, 0)
+        val saved = mapOf("a" to item("a", Download.STATE_QUEUED), "b" to item("b", Download.STATE_COMPLETED))
+        val live = mapOf("a" to item("a", Download.STATE_COMPLETED), "c" to item("c", Download.STATE_DOWNLOADING))
+        assertSame(saved, mergeInitialDownloads(saved, emptyMap()))
+        val merged = mergeInitialDownloads(saved, live)
+        assertSame(live["a"], merged["a"])
+        assertSame(saved["b"], merged["b"])
+        assertSame(live["c"], merged["c"])
+    }
+
     @Test fun repeatedRowReadsReuseTheFlowAndTheCacheRemainsBounded() {
         val cache = DownloadFlowCache(MutableStateFlow(emptyMap()))
         val first = cache.get("song")

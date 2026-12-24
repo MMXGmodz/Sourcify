@@ -1646,4 +1646,10 @@
     <string name="sc_youtube_music">YouTube Music</string>
     <string name="sc_offline_audio_file">Offline audio file</string>
     <string name="sc_offline_audio_file_description">Prepare the audio file for your download folder and playlist ZIP export.</string>
+    <string name="playlist_filter">Filter</string>
+    <string name="playlist_filter_all">Alle Quellen</string>
+    <string name="playlist_filter_sc">SoundCloud</string>
+    <string name="playlist_filter_video">YouTube-Videos</string>
+    <string name="playlist_filter_local">Lokale Dateien</string>
+    <string name="playlist_filter_empty">Keine Titel mit diesem Filter. Wähle eine andere Quelle.</string>
 </resources>
