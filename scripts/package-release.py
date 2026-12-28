@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_SIGNER = json.loads((ROOT / 'config/android-release-signing.json').read_text())['certificate_sha256']
+SIGNING = json.loads((ROOT / 'config/android-release-signing.json').read_text())
 EXCLUDED_DIRS = {'.git', '.gradle', '.kotlin', 'build', 'dist', 'release-files', '__pycache__', '.idea'}
 PRIVATE_SUFFIXES = {'.jks', '.keystore', '.pem', '.key', '.p12', '.apk', '.aar', '.dex', '.class', '.log', '.pyc'}
 
@@ -67,6 +67,7 @@ def main():
         print(f'Valid release tag: {tag}')
         return
 
+    signer = SIGNING["tv_certificate_sha256" if args.tv else "certificate_sha256"]
     stable = stable_android(tag, args.tv)
     if stable and not args.apk:
         parser.error('Stable Android releases require a signed release APK')
@@ -77,7 +78,7 @@ def main():
     sdk = Path(os.environ.get('ANDROID_HOME') or os.environ['ANDROID_SDK_ROOT'])
     build_tools = sdk / 'build-tools/37.0.0'
     cert = subprocess.check_output([str(build_tools / 'apksigner'), 'verify', '--print-certs', str(input_apk)], text=True)
-    if EXPECTED_SIGNER not in cert:
+    if signer not in cert:
         raise ValueError('APK signer does not match the configured permanent Sourcify release key')
     badging = subprocess.check_output([str(build_tools / 'aapt'), 'dump', 'badging', str(input_apk)], text=True)
     for expected in [f"name='{application_id}'", f"versionCode='{code}'", f"versionName='{name}'", f"application-label:'{label}'"]:
@@ -113,11 +114,11 @@ def main():
         'version_name': name, 'version_code': code, 'tag': tag,
         'application_id': application_id, 'application_label': label,
         'variant': 'fossRelease' if stable else variant + 'Debug', 'platform': 'Android TV' if args.tv else 'Android', 'prerelease': not stable, 'hardware_tested': False,
-        'certificate_sha256': EXPECTED_SIGNER, 'test_count': count,
+        'certificate_sha256': signer, 'test_count': count,
         'tests': [{k: s[k] for k in ('name', 'tests', 'failures', 'errors', 'skipped')} for s in suites],
         'files': {p.name: {'bytes': p.stat().st_size, 'sha256': digest(p)} for p in (apk, archive)},
         'commands': [':app:assembleTvDebug', ':app:testTvDebugUnitTest'] if args.tv else [':app:assembleFossRelease' if stable else ':app:assembleFossDebug', ':app:testFossDebugUnitTest'],
-        'limitations': ['No physical Android TV device test.' if args.tv else 'No physical Android device test.', ('Optimized FOSS release.' if stable else 'FOSS debug build.') + ' Permanent release signer created on 2026-11-12. Installations signed before the 13.8.13 key migration require a one-time reinstall after backing up app data.', 'YouTube Music availability determines streams and recommendations.'],
+        'limitations': ['No physical Android TV device test.' if args.tv else 'No physical Android device test.', ('Optimized FOSS release.' if stable else 'FOSS debug build.'), SIGNING['migration'], 'YouTube Music availability determines streams and recommendations.'],
     }
     report_path = output / 'build-report.json'
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
