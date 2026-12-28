@@ -25,6 +25,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = android.app.Application::class)
 class AudioQualityCacheTest {
+    @Test fun continuationPreservesCacheIdentityOffsetAndLastShortRange() {
+        val stream = CachedStreamUrl("https://example.com/audio", mapOf("Accept" to "audio/*"),
+            "test", useRangeChunks = true, rangeChunkSizeBytes = 1024)
+        for (length in listOf(2048L, 131L)) {
+            val request = DataSpec.Builder().setUri("song").setKey("song").setPosition(4096).setLength(length).build()
+            val next = request.withResolvedStream(stream)
+            org.junit.Assert.assertEquals("song", next.key)
+            org.junit.Assert.assertEquals(4096L, next.position)
+            org.junit.Assert.assertEquals(minOf(1024L, length), next.length)
+            org.junit.Assert.assertEquals("audio/*", next.httpRequestHeaders["Accept"])
+        }
+    }
+
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 

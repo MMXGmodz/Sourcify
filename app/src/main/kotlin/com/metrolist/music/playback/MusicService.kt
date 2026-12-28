@@ -639,7 +639,7 @@ class MusicService :
     @Volatile
     private var loudnessLevelCached: LoudnessLevel = LoudnessLevel.BALANCED
 
-    private var cachedNormalizationMediaId: String? = null
+    @Volatile private var cachedNormalizationMediaId: String? = null
     private var cachedNormalizationGainMb: Int? = null
     private var cachedNormalizationEnabled: Boolean = false
 
@@ -745,7 +745,7 @@ class MusicService :
     )
 
     // Flag to bypass cache when quality changes - forces fresh stream fetch
-    private val bypassCacheForQualityChange = mutableSetOf<String>()
+    private val bypassCacheForQualityChange = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private var currentMediaIdRetryCount = mutableMapOf<String, Int>()
     private val MAX_RETRY_PER_SONG = 3
@@ -1493,12 +1493,11 @@ class MusicService :
                 )
                 .setRenderersFactory(createRenderersFactory(normalizationProcessor, eqProcessor, silenceProcessor, useAudioTrackPlaybackParams))
                 .setLoadControl(
-                    // Start playback once ~750ms is buffered (media3's default is 1000ms) so first
-                    // audio is audible a touch sooner. min/max/after-rebuffer match the media3 1.x
-                    // defaults (50s / 50s / 2000ms) so buffering and post-stall recovery are unchanged.
+                    // YouTube items use bare media IDs, which Media3 classifies as local.
+                    // Apply the startup reserve to both URI classes without enlarging the cache.
                     DefaultLoadControl
                         .Builder()
-                        .setBufferDurationsMs(50_000, 50_000, 750, 2_000)
+                        .setBufferDurationsMs(50_000, 50_000, 2_500, 5_000)
                         .build(),
                 )
                 .setHandleAudioBecomingNoisy(true)
@@ -3989,6 +3988,11 @@ class MusicService :
     ): DataSource.Factory {
         val streamFactory = ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
             val mediaId = dataSpec.key ?: error("No media id")
+            // A continuation of the current stream already has its format and gain.
+            // Avoid waiting on Room and the main thread at each range boundary.
+            if (dataSpec.position > 0 && cachedNormalizationMediaId == mediaId && !bypassCacheForQualityChange.contains(mediaId)) {
+                songUrlCache[mediaId]?.let { return@Factory dataSpec.withResolvedStream(it) }
+            }
             val storedFormat = runBlocking(Dispatchers.IO) { database.format(mediaId).first() }
             applyAudioNormalizationBeforePlayback(
                 processor = normalizationProcessor,

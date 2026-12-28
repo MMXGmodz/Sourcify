@@ -618,26 +618,30 @@ constructor(
             if (artworkStore.fileFor(url) != null || !hasArtworkNetwork(wifiSync)) continue
             artworkRequests.withPermit {
                 if (artworkStore.fileFor(url) != null) return@withPermit
-                runCatching {
-                    val request = okhttp3.Request.Builder().url(url).get().build()
-                    val call = artworkHttpClient.newCall(request)
-                    kotlinx.coroutines.coroutineScope {
-                    val watcher = launch { try { allowed.first { !it } } finally { call.cancel() } }
-                    try { call.execute().use { response ->
-                        if (response.isSuccessful) {
-                            response.body?.let { body ->
-                                val guarded = object : java.io.FilterInputStream(body.byteStream()) {
-                                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-                                        if (!hasArtworkNetwork(wifiSync)) throw IOException("Offline data paused by network settings")
-                                        return super.read(buffer, offset, length)
+                for (candidate in com.metrolist.music.soundcloud.artworkCandidates(url)) {
+                    currentCoroutineContext().ensureActive()
+                    if (!hasArtworkNetwork(wifiSync) || artworkStore.fileFor(url) != null) break
+                    runCatching {
+                        val request = okhttp3.Request.Builder().url(candidate).get().build()
+                        val call = artworkHttpClient.newCall(request)
+                        kotlinx.coroutines.coroutineScope {
+                        val watcher = launch { try { allowed.first { !it } } finally { call.cancel() } }
+                        try { call.execute().use { response ->
+                            if (response.isSuccessful) {
+                                response.body?.let { body ->
+                                    val guarded = object : java.io.FilterInputStream(body.byteStream()) {
+                                        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                                            if (!hasArtworkNetwork(wifiSync)) throw IOException("Offline data paused by network settings")
+                                            return super.read(buffer, offset, length)
+                                        }
                                     }
+                                    artworkStore.save(url, body.contentType()?.toString(), body.contentLength(), guarded)
                                 }
-                                artworkStore.save(url, body.contentType()?.toString(), body.contentLength(), guarded)
                             }
+                        } } finally { watcher.cancel(); call.cancel() }
                         }
-                    } } finally { watcher.cancel(); call.cancel() }
-                    }
-                }.onFailure { Timber.tag(TAG).w("Could not fetch downloaded artwork") }
+                    }.onFailure { Timber.tag(TAG).w("Could not fetch downloaded artwork") }
+                }
             }
         }
         }

@@ -10,7 +10,12 @@ internal suspend fun saveSoundCloudMetadata(database: MusicDatabase, metadata: M
     database.withTransaction {
         insert(metadata)
         val old = songEntity(metadata.id)
-        if (old != null) update(old.copy(thumbnailUrl = soundCloudArtwork(old.thumbnailUrl) ?: metadata.thumbnailUrl,
+        if (old != null) update(old.copy(thumbnailUrl = when {
+            old.thumbnailUrl.isNullOrBlank() -> metadata.thumbnailUrl
+            old.thumbnailUrl.contains(".sndcdn.com/") && !metadata.thumbnailUrl.isNullOrBlank() ->
+                soundCloudArtwork(metadata.thumbnailUrl)
+            else -> old.thumbnailUrl
+        },
             duration = metadata.duration.takeIf { it > 0 } ?: old.duration))
         val artists = metadata.artists.filter { isSoundCloudArtistId(it.id) }.map { credit ->
             val id = requireNotNull(credit.id)

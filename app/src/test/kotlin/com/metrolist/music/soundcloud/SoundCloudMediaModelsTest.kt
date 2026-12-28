@@ -11,6 +11,39 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = android.app.Application::class)
 class SoundCloudMediaModelsTest {
+    @Test fun listArtUsesBoundedSizesAndRetainsTheOriginalAsLastResort() {
+        val url = "https://i1.sndcdn.com/artworks-123-original.jpg?x=1"
+        assertEquals(listOf("t500x500", "t200x200", "large", "original").map { url.replace("original", it) },
+            artworkCandidates(url, compact = true))
+        assertEquals(url, artworkCandidates(url).first())
+        assertEquals(4, artworkCandidates(url).distinct().size)
+        for (other in listOf("https://example.org/song-large.jpg", "file:///music/art.jpg",
+            "https://i1.sndcdn.com/banner.jpg", "https://i1.sndcdn.com.example.org/art-large.jpg")) {
+            assertEquals(listOf(other), artworkCandidates(other))
+        }
+    }
+
+    @Test fun interceptorFallsBackToTheProvidedLargeCoverWhenOtherSizesFail() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val source = "https://i1.sndcdn.com/artworks-123-original.jpg"
+        val seen = mutableListOf<String>()
+        val chain = object : coil3.intercept.Interceptor.Chain {
+            override var request = coil3.request.ImageRequest.Builder(context).data(source).build()
+            override val size = coil3.size.Size(144, 144)
+            override fun withSize(size: coil3.size.Size) = this
+            override fun withRequest(request: coil3.request.ImageRequest): coil3.intercept.Interceptor.Chain {
+                this.request = request
+                return this
+            }
+            override suspend fun proceed(): coil3.request.ImageResult {
+                seen += request.data.toString()
+                return coil3.request.ErrorResult(null, request, java.io.IOException())
+            }
+        }
+        kotlinx.coroutines.runBlocking { SoundCloudArtworkInterceptor().intercept(chain) }
+        assertEquals(artworkCandidates(source, compact = true), seen)
+    }
+
     @Test fun artistSharingUsesTheProviderProfileLinkAndRejectsOtherDestinations() {
         fun artist(link: String?) = parseSoundCloudArtist(JSONObject().put("id", 12).put("username", "Artist")
             .put("permalink_url", link))!!

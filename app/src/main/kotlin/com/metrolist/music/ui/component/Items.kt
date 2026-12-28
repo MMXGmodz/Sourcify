@@ -1520,6 +1520,8 @@ fun ItemThumbnail(
                     .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                     .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                     .build(),
+                error = painterResource(R.drawable.music_note),
+                fallback = painterResource(R.drawable.music_note),
                 contentDescription = null,
                 contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier
@@ -1600,6 +1602,8 @@ fun LocalThumbnail(
                 .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                 .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                 .build(),
+            error = painterResource(R.drawable.music_note),
+            fallback = painterResource(R.drawable.music_note),
             contentDescription = null,
             contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
             modifier = Modifier.fillMaxSize()

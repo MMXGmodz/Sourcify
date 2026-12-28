@@ -9,12 +9,24 @@ internal fun soundCloudUserId(id: String): String {
     return id.substringAfterLast(':')
 }
 
-internal fun soundCloudArtwork(url: String?, original: Boolean = true): String? {
-    val parsed = url?.toHttpUrlOrNull() ?: return url
+private val artworkSuffix = Regex("-(?:large|small|badge|tiny|t[0-9]+x[0-9]+|crop|original)(?=\\.[A-Za-z0-9]+$)")
+
+internal fun soundCloudArtwork(url: String?, original: Boolean = true): String? =
+    url?.let { artworkVariant(it, if (original) "original" else "t500x500") }
+
+private fun artworkVariant(url: String, suffix: String): String {
+    val parsed = url.toHttpUrlOrNull() ?: return url
     if (parsed.scheme != "https" || !parsed.host.endsWith(".sndcdn.com")) return url
-    val suffix = if (original) "original" else "t500x500"
-    return parsed.newBuilder().encodedPath(parsed.encodedPath.replace(
-        Regex("-(?:large|small|badge|tiny|t[0-9]+x[0-9]+|crop|original)(?=\\.[A-Za-z0-9]+$)"), "-$suffix")).build().toString()
+    val path = parsed.encodedPath.replace(artworkSuffix, "-$suffix")
+    return if (path == parsed.encodedPath) url else parsed.newBuilder().encodedPath(path).build().toString()
+}
+
+// Some tracks only expose the CDN's generated JPEGs. Avoid fetching full originals for list rows.
+internal fun artworkCandidates(url: String, compact: Boolean = false): List<String> {
+    if (!url.contains(".sndcdn.com/")) return listOf(url)
+    val sizes = if (compact) listOf("t500x500", "t200x200", "large", "original")
+        else listOf("original", "t500x500", "t200x200", "large")
+    return (sizes.map { artworkVariant(url, it) } + url).distinct()
 }
 
 internal data class SoundCloudArtist(val id: String, val name: String, val artwork: String?,
