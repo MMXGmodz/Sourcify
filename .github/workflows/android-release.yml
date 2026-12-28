@@ -64,17 +64,32 @@ jobs:
       - name: Test release tooling
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Build and test
-        run: ./gradlew --no-configuration-cache --max-workers=2 :app:assembleFossDebug :app:testFossDebugUnitTest
+        run: |
+          task=:app:assembleFossRelease
+          if [[ "$RELEASE_TAG" == *-preview.* ]]; then task=:app:assembleFossDebug; fi
+          ./gradlew --no-configuration-cache --max-workers=1 "$task" :app:testFossDebugUnitTest
+      - name: Sign stable Android APK
+        if: ${{ !contains(inputs.tag, '-preview.') }}
+        run: |
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" sign --ks "$METROLIST_DEBUG_KEYSTORE_PATH" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android --out "$RUNNER_TEMP/Sourcify.apk" \
+            app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
+          "$tools/zipalign" -c -P 16 4 "$RUNNER_TEMP/Sourcify.apk"
       - name: Package verified release files
-        run: python3 scripts/package-release.py --tag "$RELEASE_TAG" --output release-files
-      - name: Publish prerelease with all assets
+        run: |
+          args=()
+          if [[ "$RELEASE_TAG" != *-preview.* ]]; then args=(--apk "$RUNNER_TEMP/Sourcify.apk"); fi
+          python3 scripts/package-release.py --tag "$RELEASE_TAG" --output release-files "${args[@]}"
+      - name: Publish verified Android release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          flags=(--latest)
+          if [[ "$RELEASE_TAG" == *-preview.* ]]; then flags=(--prerelease); fi
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Sourcify ${RELEASE_TAG#v}" --notes-file "$RELEASE_NOTES" \
-            --prerelease --draft release-files/*
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+            --title "Sourcify ${RELEASE_TAG#v}" --notes-file "$RELEASE_NOTES" --draft release-files/*
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${flags[@]}"
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/sourcify-signing.jks"

@@ -1,0 +1,12 @@
+Sourcify 13.8.27 für Android
+
+• YouTube Music und SoundCloud gemeinsam durchsuchen. SoundCloud-Anmeldung, Künstlerprofile, Kommentare und Hörverlauf sind integriert.
+• Playlists und Favoriten nach YouTube Music, YouTube-Videos, SoundCloud oder lokalen Dateien filtern.
+• Die Warteschlange zeigt bis zu drei vorherige Titel. Der vollständige Verlauf bleibt erhalten.
+• Canvas behält beim App-Wechsel den Player. Die WLAN-Beschränkung für Canvas und Videos lässt sich einstellen.
+• SoundCloud-Downloads als MP3 oder M4A speichern und mit Playlists exportieren.
+• Weitere Covergrößen bei fehlenden Bildern, mehr Startpuffer und eine übersichtlichere Google-Anmeldung.
+
+Installation
+
+Sourcify.apk aktualisiert die offizielle Android-App mit der Paketkennung io.sourcify.player.uitest. Wer bereits die 13.8.27-Preview nutzt, kann die APK direkt darüber installieren. Die separate Performance-Testversion wird dadurch nicht aktualisiert.

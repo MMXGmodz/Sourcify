@@ -31,6 +31,10 @@ def validate_tag(tag, name, tv=False):
         raise ValueError(f'Tag must match {prefix}{name} or {prefix}{name}-preview.N')
 
 
+def stable_android(tag, tv=False):
+    return not tv and '-preview.' not in tag
+
+
 def source_files():
     for path in sorted(ROOT.rglob('*')):
         relative = path.relative_to(ROOT)
@@ -63,6 +67,9 @@ def main():
         print(f'Valid release tag: {tag}')
         return
 
+    stable = stable_android(tag, args.tv)
+    if stable and not args.apk:
+        parser.error('Stable Android releases require a signed release APK')
     variant = 'tv' if args.tv else 'foss'
     application_id = 'io.sourcify.player.tv' if args.tv else 'io.sourcify.player.uitest'
     label = 'Sourcify TV' if args.tv else 'Sourcify'
@@ -77,6 +84,8 @@ def main():
         if expected not in badging:
             raise ValueError(f'APK metadata mismatch: {expected}')
 
+    if stable and 'application-debuggable' in badging:
+        raise ValueError('Refusing to publish a debuggable APK as stable')
     if args.tv and ("leanback-launchable-activity:" not in badging or "uses-feature: name='android.software.leanback'" not in badging):
         raise ValueError('APK is missing the Android TV launcher or required leanback feature')
     suites = [ET.parse(path).getroot().attrib for path in sorted((ROOT / ('app/build/test-results/testTvDebugUnitTest' if args.tv else 'app/build/test-results/testFossDebugUnitTest')).glob('TEST-*.xml'))]
@@ -103,12 +112,12 @@ def main():
     report = {
         'version_name': name, 'version_code': code, 'tag': tag,
         'application_id': application_id, 'application_label': label,
-        'variant': variant + 'Debug', 'platform': 'Android TV' if args.tv else 'Android', 'prerelease': True, 'hardware_tested': False,
+        'variant': 'fossRelease' if stable else variant + 'Debug', 'platform': 'Android TV' if args.tv else 'Android', 'prerelease': not stable, 'hardware_tested': False,
         'certificate_sha256': EXPECTED_SIGNER, 'test_count': count,
         'tests': [{k: s[k] for k in ('name', 'tests', 'failures', 'errors', 'skipped')} for s in suites],
         'files': {p.name: {'bytes': p.stat().st_size, 'sha256': digest(p)} for p in (apk, archive)},
-        'commands': [':app:assembleTvDebug', ':app:testTvDebugUnitTest'] if args.tv else [':app:assembleFossDebug', ':app:testFossDebugUnitTest'],
-        'limitations': ['No physical Android TV device test.' if args.tv else 'No physical Android device test.', 'FOSS debug build with the permanent release signer created on 2026-11-12. Installations signed before the 13.8.13 key migration require a one-time reinstall after backing up app data.', 'YouTube Music availability determines streams and recommendations.'],
+        'commands': [':app:assembleTvDebug', ':app:testTvDebugUnitTest'] if args.tv else [':app:assembleFossRelease' if stable else ':app:assembleFossDebug', ':app:testFossDebugUnitTest'],
+        'limitations': ['No physical Android TV device test.' if args.tv else 'No physical Android device test.', ('Optimized FOSS release.' if stable else 'FOSS debug build.') + ' Permanent release signer created on 2026-11-12. Installations signed before the 13.8.13 key migration require a one-time reinstall after backing up app data.', 'YouTube Music availability determines streams and recommendations.'],
     }
     report_path = output / 'build-report.json'
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
