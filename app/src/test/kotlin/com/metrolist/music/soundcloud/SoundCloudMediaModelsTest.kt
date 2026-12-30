@@ -102,4 +102,32 @@ class SoundCloudMediaModelsTest {
         assertEquals("Artists", result.summaries.single().title)
         assertEquals(item, result.summaries.single().items.single())
     }
+
+    @Test fun timedCommentsFollowPlaybackAndSeekingWithoutRepeatingOldMessages() {
+        fun message(id: Long, ms: Long?) = SoundCloudComment(id, "message", null, ms, "")
+        val timeline = CommentTimeline(listOf(message(4, 6200), message(1, null), message(2, 0), message(3, 5000)))
+        assertNull(timeline.at(-1))
+        assertEquals(2L, timeline.at(0)?.id)
+        assertNull(timeline.at(3000))
+        assertEquals(3L, timeline.at(5000)?.id)
+        assertEquals(4L, timeline.at(6200)?.id)
+        assertNull(timeline.at(9200))
+        assertEquals(3L, timeline.at(6199)?.id)
+        assertNull(CommentTimeline(emptyList()).at(0))
+    }
+
+    @Test fun repostsKeepOriginalArtistAndExcludeUploadsAndPlaylists() {
+        val page = parseSoundCloudPage(JSONObject("""{"collection":[
+            {"type":"track-repost","track":{"id":7,"title":"Track","user":{"id":12,"username":"Artist","avatar_url":"https://i1.sndcdn.com/avatar-large.jpg"}}},
+            {"type":"track-repost","track":{"id":7,"title":"Duplicate"}},
+            {"type":"playlist-repost","playlist":{"id":8,"title":"Set"}},
+            {"type":"track","track":{"id":9,"title":"Own upload"}},
+            {"type":"track-repost","id":10,"title":"Unavailable"}
+        ],"next_href":"https://api-v2.soundcloud.com/stream/users/1/reposts?cursor=2"}"""), repostsOnly = true)
+        val track = page.tracks.single()
+        assertEquals("soundcloud:7", track.id)
+        assertEquals("soundcloud:artist:12", track.artistId)
+        assertEquals("https://i1.sndcdn.com/avatar-original.jpg", track.artwork)
+        assertTrue(page.next!!.endsWith("cursor=2"))
+    }
 }

@@ -1,0 +1,7 @@
+Sourcify 13.8.28 für Android
+
+• SoundCloud-Profile zeigen unter den Top Songs die Auswahl „Alle Songs“ und „Reposts“.
+• Kommentare mit Zeitstempel erscheinen während der Wiedergabe kurz mit Profilbild über dem Fortschrittsbalken.
+• Beim Scrollen bleibt das Profilbild geladen. Bei fehlenden Covern dient das Bild des Uploaders als Ersatz.
+
+Die APK aktualisiert die offizielle 13.8.27 Stable und die gleich signierte SoundCloud-Testversion direkt. Eine Deinstallation ist dafür nicht nötig. Bei älteren Versionen mit anderem Signierschlüssel vor einer Neuinstallation Daten und Downloads sichern.

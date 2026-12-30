@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -1150,6 +1151,7 @@ fun YouTubeListItem(
     isActive: Boolean = false,
     isPlaying: Boolean = false,
     isSwipeable: Boolean = true,
+    fallbackArtwork: String? = null,
     trailingContent: @Composable RowScope.() -> Unit = {},
     badges: @Composable RowScope.() -> Unit = {
         val database = LocalDatabase.current
@@ -1229,6 +1231,7 @@ fun YouTubeListItem(
             thumbnailContent = {
                 ItemThumbnail(
                     thumbnailUrl = item.thumbnail,
+                    fallbackArtwork = fallbackArtwork,
                     albumIndex = albumIndex,
                     isSelected = isSelected,
                     isActive = isActive,
@@ -1501,7 +1504,8 @@ fun ItemThumbnail(
     modifier: Modifier = Modifier,
     albumIndex: Int? = null,
     isSelected: Boolean = false,
-    thumbnailRatio: Float = 1f
+    thumbnailRatio: Float = 1f,
+    fallbackArtwork: String? = null
 ) {
     val cropAlbumArt by rememberPreference(CropAlbumArtKey, false)
     
@@ -1513,19 +1517,25 @@ fun ItemThumbnail(
             .clip(shape)
     ) {
         if (albumIndex == null) {
+            var failed by androidx.compose.runtime.remember(thumbnailUrl, fallbackArtwork) {
+                androidx.compose.runtime.mutableStateOf(false)
+            }
+            val image = if (failed || thumbnailUrl.isNullOrBlank()) fallbackArtwork else thumbnailUrl
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
-                    .data(thumbnailUrl?.resize(544, 544))
+                    .data(image?.resize(544, 544))
                     .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
                     .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                     .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                     .build(),
+                onError = { if (fallbackArtwork != null && image != fallbackArtwork) failed = true },
+                placeholder = if (fallbackArtwork != null) painterResource(R.drawable.music_note) else null,
                 error = painterResource(R.drawable.music_note),
                 fallback = painterResource(R.drawable.music_note),
                 contentDescription = null,
                 contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .clip(shape)
             )
         }

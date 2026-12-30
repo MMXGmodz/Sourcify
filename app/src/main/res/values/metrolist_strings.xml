@@ -1652,4 +1652,6 @@
     <string name="playlist_filter_video">YouTube-Videos</string>
     <string name="playlist_filter_local">Lokale Dateien</string>
     <string name="playlist_filter_empty">Keine Titel mit diesem Filter. Wähle eine andere Quelle.</string>
+    <string name="sc_top_songs">Top Songs</string>
+    <string name="sc_reposts">Reposts</string>
 </resources>

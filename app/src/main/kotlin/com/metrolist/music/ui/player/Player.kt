@@ -1267,7 +1267,14 @@ fun BottomSheetPlayer(
 
             }
 
-            Spacer(Modifier.height(mediaControlsSpacing))
+            val commentTrack = mediaMetadata.id
+            if (state.isExpanded && com.metrolist.music.soundcloud.isSoundCloudId(commentTrack)) {
+                Box(Modifier.fillMaxWidth().height(mediaControlsSpacing.coerceAtLeast(24.dp)), contentAlignment = Alignment.Center) {
+                    androidx.compose.runtime.key(commentTrack) {
+                        com.metrolist.music.soundcloud.TimedSoundCloudComment(commentTrack, readPosition)
+                    }
+                }
+            } else Spacer(Modifier.height(mediaControlsSpacing))
 
             val dynamicMusic by rememberPreference(com.metrolist.music.constants.DynamicProgressMusicKey, true)
             val dynamicIntensity by rememberPreference(com.metrolist.music.constants.DynamicProgressIntensityKey, 100)

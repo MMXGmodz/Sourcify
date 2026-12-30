@@ -41,6 +41,15 @@ internal class SoundCloudRepository private constructor(context: Context) {
             ?: throw SoundCloudException(SoundCloudFailure.UNAVAILABLE)).also { artistCache.put(id, it) }
     }
 
+    suspend fun topTracks(id: String): List<SoundCloudTrack> = withContext(Dispatchers.IO) {
+        parseSoundCloudPage(api("https://api-v2.soundcloud.com/users/${soundCloudUserId(id)}/toptracks?limit=5&linked_partitioning=true", token = null)).tracks.take(5)
+    }
+
+    suspend fun reposts(id: String, next: String? = null): SoundCloudPage = withContext(Dispatchers.IO) {
+        val url = next ?: "https://api-v2.soundcloud.com/stream/users/${soundCloudUserId(id)}/reposts?limit=25&linked_partitioning=true"
+        parseSoundCloudPage(api(url, token = null), repostsOnly = true)
+    }
+
     suspend fun artistTracks(id: String, next: String? = null): SoundCloudPage = withContext(Dispatchers.IO) {
         parseSoundCloudPage(api(next ?: "https://api-v2.soundcloud.com/users/${soundCloudUserId(id)}/tracks?limit=25&linked_partitioning=true", token = null))
     }
@@ -56,8 +65,17 @@ internal class SoundCloudRepository private constructor(context: Context) {
         parseSoundCloudArtists(api(url, token = null))
     }
 
+    private val firstComments = android.util.LruCache<String, Pair<Long, SoundCloudComments>>(4)
+    private val commentsLock = Mutex()
+
     suspend fun comments(id: String, next: String? = null): SoundCloudComments = withContext(Dispatchers.IO) {
-        parseSoundCloudComments(api(next ?: "https://api-v2.soundcloud.com/tracks/${soundCloudTrackId(id)}/comments?threaded=0&filter_replies=0&limit=25&linked_partitioning=true"))
+        if (next != null) return@withContext parseSoundCloudComments(api(next))
+        commentsLock.withLock {
+            val now = android.os.SystemClock.elapsedRealtime()
+            firstComments.get(id)?.takeIf { now - it.first < 60_000 }?.second ?:
+                parseSoundCloudComments(api("https://api-v2.soundcloud.com/tracks/${soundCloudTrackId(id)}/comments?threaded=0&filter_replies=0&limit=100&linked_partitioning=true"))
+                    .also { firstComments.put(id, now to it) }
+        }
     }
 
     private fun read(url: HttpUrl, token: String? = null, maxBytes: Int = 2 * 1024 * 1024): String {

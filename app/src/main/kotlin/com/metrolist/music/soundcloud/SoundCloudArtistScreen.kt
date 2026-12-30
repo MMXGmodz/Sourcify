@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -115,6 +116,7 @@ internal fun SoundCloudTrackRow(
     val item = remember(metadata) { metadata.toYTItem() }
     YouTubeListItem(
         item = item,
+        fallbackArtwork = track.artistArtwork,
         isSwipeable = enabled,
         isActive = isActive,
         isPlaying = isPlaying,
@@ -125,6 +127,34 @@ internal fun SoundCloudTrackRow(
             }
         },
     )
+}
+
+private class ArtistFeed(private val fetch: suspend (String?) -> SoundCloudPage) {
+    var tracks by mutableStateOf(emptyList<SoundCloudTrack>())
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<SoundCloudFailure?>(null)
+        private set
+    private var next by mutableStateOf<String?>(null)
+    private var loaded by mutableStateOf(false)
+    val canLoad get() = !loaded || next != null
+
+    suspend fun load() {
+        if (busy || !canLoad) return
+        busy = true
+        error = null
+        try {
+            val page = fetch(next)
+            tracks = (tracks + page.tracks).distinctBy { it.id }
+            next = page.next?.takeIf { it != next }
+            loaded = true
+        } catch (failure: SoundCloudException) {
+            error = failure.reason
+        } finally {
+            busy = false
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -147,15 +177,25 @@ internal fun SoundCloudArtistScreen(id: String, navController: NavController) {
     val showDescription by rememberPreference(ShowArtistDescriptionKey, true)
     val showFollowers by rememberPreference(ShowArtistSubscriberCountKey, true)
     var artist by remember(id) { mutableStateOf<SoundCloudArtist?>(null) }
-    var tracks by remember(id) { mutableStateOf(emptyList<SoundCloudTrack>()) }
+    val uploads = remember(id) { ArtistFeed { repository.artistTracks(id, it) } }
+    val reposts = remember(id) { ArtistFeed { repository.reposts(id, it) } }
+    val tracks = uploads.tracks
+    var top by remember(id) { mutableStateOf(emptyList<SoundCloudTrack>()) }
+    var showReposts by rememberSaveable(id) { mutableStateOf(false) }
     var related by remember(id) { mutableStateOf(emptyList<SoundCloudArtist>()) }
-    var next by remember(id) { mutableStateOf<String?>(null) }
-    var busy by remember(id) { mutableStateOf(false) }
-    var error by remember(id) { mutableStateOf<SoundCloudFailure?>(null) }
     var attempt by remember(id) { mutableIntStateOf(0) }
+    val feed = if (showReposts) reposts else uploads
+    LaunchedEffect(id) { uploads.load() }
+    LaunchedEffect(id, showReposts) {
+        if (showReposts && reposts.tracks.isEmpty()) reposts.load()
+    }
+    LaunchedEffect(id, attempt) {
+        try { top = repository.topTracks(id) }
+        catch (_: SoundCloudException) { }
+    }
     var options by rememberSaveable(id) { mutableStateOf(false) }
     var eventsSelected by rememberSaveable(id) { mutableStateOf(false) }
-    val originalName = artist?.name ?: saved?.artist?.name.orEmpty()
+    val originalName = artist?.name ?: saved?.artist?.name ?: tracks.firstOrNull()?.artist.orEmpty()
     val name = ArtistNameAliases.resolve(aliases, id, originalName)
     val followed = saved?.artist?.bookmarkedAt != null
     val list = rememberLazyListState()
@@ -185,9 +225,9 @@ internal fun SoundCloudArtistScreen(id: String, navController: NavController) {
             }
         }
     }
-    val play: (Int, Boolean) -> Unit = { index, shuffle ->
-        if (!guest && tracks.isNotEmpty()) connection?.playQueue(
-            MappedListQueue(name, tracks, startIndex = index, shuffle = shuffle) { it.metadata().toMediaItem() }
+    fun play(index: Int, shuffle: Boolean, queue: List<SoundCloudTrack> = tracks) {
+        if (!guest && queue.isNotEmpty()) connection?.playQueue(
+            MappedListQueue(name, queue, startIndex = index, shuffle = shuffle) { it.metadata().toMediaItem() }
         )
     }
     val concerts: () -> Unit = {
@@ -197,22 +237,25 @@ internal fun SoundCloudArtistScreen(id: String, navController: NavController) {
     if (options) ArtistOptions(name, id, followed, toggleFollow, concerts, { options = false }, artist?.shareUrl)
 
     LaunchedEffect(id, attempt) {
-        busy = true
-        error = null
-        try {
-            artist = repository.artist(id)
-            val page = repository.artistTracks(id)
-            tracks = page.tracks
-            next = page.next
-        } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: SoundCloudException) { error = failure.reason }
-        finally { busy = false }
+        try { artist = repository.artist(id) }
+        catch (_: SoundCloudException) { }
     }
     LaunchedEffect(id) {
         try { related = repository.relatedArtists(id).artists }
         catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { }
     }
+    val avatar = artist?.artwork ?: saved?.artist?.thumbnailUrl ?: tracks.firstOrNull()?.artistArtwork
+    val banner = artist?.banner ?: avatar
+    var bannerFailed by remember(banner) { mutableStateOf(false) }
+    val headerUrl = if (bannerFailed) avatar else banner
+    // Keep the decoded header alive when LazyColumn disposes its first item.
+    val headerPainter = coil3.compose.rememberAsyncImagePainter(
+        model = remember(headerUrl) {
+            coil3.request.ImageRequest.Builder(context).data(headerUrl).size(1200, 1200).build()
+        },
+        onError = { if (banner != avatar) bannerFailed = true },
+    )
     ArtistBackdrop(
         title = name,
         showTitle = collapse > 0f,
@@ -229,7 +272,8 @@ internal fun SoundCloudArtistScreen(id: String, navController: NavController) {
             item(key = "header") {
                 ArtistProfileHeader(
                     name = name.ifBlank { stringResource(R.string.sc_title) },
-                    thumbnail = artist?.banner ?: artist?.artwork ?: saved?.artist?.thumbnailUrl,
+                    thumbnail = headerUrl,
+                    painter = headerPainter,
                     collapseProgress = collapse,
                     scrollOffset = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else 0,
                     headerOffset = headerOffset,
@@ -272,34 +316,43 @@ internal fun SoundCloudArtistScreen(id: String, navController: NavController) {
                         }
                     }
                 }
-                if (busy) item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
-                error?.let { failure -> item(key = "error") {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(soundCloudError(failure), color = MaterialTheme.colorScheme.error)
-                        TextButton(enabled = !busy, onClick = { attempt++ }) { Text(stringResource(R.string.sc_retry)) }
-                    }
-                } }
-                if (tracks.isNotEmpty()) item(key = "songs_title") { NavigationTitle(stringResource(R.string.songs)) }
-                items(tracks, key = { it.id }) { track ->
-                    SoundCloudTrackRow(track, metadata?.id == track.id, isPlaying, !guest && connection != null) {
-                        play(tracks.indexOf(track), false)
+                if (top.isNotEmpty()) {
+                    item(key = "top_title") { NavigationTitle(stringResource(R.string.sc_top_songs)) }
+                    itemsIndexed(top, key = { _, t -> "top:${t.id}" }) { index, track ->
+                        SoundCloudTrackRow(track, metadata?.id == track.id, isPlaying, !guest && connection != null) {
+                            play(index, false, top)
+                        }
                     }
                 }
-                next?.let { continuation -> item(key = "more") {
-                    TextButton(enabled = !busy, onClick = {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            try {
-                                val page = repository.artistTracks(id, continuation)
-                                tracks = (tracks + page.tracks).distinctBy { it.id }
-                                next = page.next?.takeIf { it != continuation }
-                            } catch (cancel: CancellationException) { throw cancel }
-                            catch (failure: SoundCloudException) { error = failure.reason }
-                            finally { busy = false }
+                item(key = "track_filters") {
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FilterChip(!showReposts, { showReposts = false }, { Text(stringResource(R.string.queue_all_songs)) })
+                        FilterChip(showReposts, { showReposts = true }, { Text(stringResource(R.string.sc_reposts)) })
+                    }
+                }
+                val rows = feed.tracks
+                itemsIndexed(rows, key = { _, t -> "list:${t.id}" }) { index, track ->
+                    SoundCloudTrackRow(track, metadata?.id == track.id, isPlaying, !guest && connection != null) {
+                        play(index, false, rows)
+                    }
+                }
+                item(key = "list_state") {
+                    val failure = feed.error
+                    when {
+                        feed.busy -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                        failure != null -> Column(Modifier.padding(16.dp)) {
+                            Text(soundCloudError(failure), color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = {
+                                if (artist == null || top.isEmpty()) attempt++
+                                scope.launch { feed.load() }
+                            }) { Text(stringResource(R.string.sc_retry)) }
                         }
-                    }) { Text(stringResource(R.string.sc_more)) }
-                } }
+                        feed.canLoad -> TextButton(onClick = { scope.launch { feed.load() } }) {
+                            Text(stringResource(R.string.sc_more))
+                        }
+                        rows.isEmpty() -> Text(stringResource(R.string.no_results_found), Modifier.padding(16.dp))
+                    }
+                }
                 if (related.isNotEmpty()) item(key = "related") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         SoundCloudArtistSuggestions(related) { navController.navigate("artist/${Uri.encode(it)}") }

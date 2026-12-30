@@ -34,11 +34,12 @@ internal fun soundCloudStreamUrl(value: String): String {
     return url.toString()
 }
 
-internal fun parseSoundCloudPage(json: JSONObject): SoundCloudPage {
+internal fun parseSoundCloudPage(json: JSONObject, repostsOnly: Boolean = false): SoundCloudPage {
     val collection = json.optJSONArray("collection") ?: throw SoundCloudException(SoundCloudFailure.UNAVAILABLE)
     val tracks = (0 until collection.length()).mapNotNull { index ->
         val item = collection.optJSONObject(index) ?: return@mapNotNull null
-        val track = item.optJSONObject("track") ?: item
+        if (repostsOnly && item.optString("type", "track-repost") != "track-repost") return@mapNotNull null
+        val track = item.optJSONObject("track") ?: if (repostsOnly) return@mapNotNull null else item
         parseSoundCloudTrack(track)
     }.distinctBy { it.id }
     val next = json.optString("next_href").takeIf { it.isNotBlank() && it != "null" }?.let { soundCloudApiUrl(it).toString() }

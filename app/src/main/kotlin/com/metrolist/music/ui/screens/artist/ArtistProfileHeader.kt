@@ -26,6 +26,7 @@ internal fun ArtistProfileHeader(
     scrollOffset: Int,
     headerOffset: Int,
     modifier: Modifier = Modifier,
+    painter: androidx.compose.ui.graphics.painter.Painter? = null,
     controls: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -36,7 +37,10 @@ internal fun ArtistProfileHeader(
                 translationY = scrollOffset * 0.35f
                 alpha = 1f - collapseProgress
             }.offset { IntOffset(0, headerOffset) }) {
-                AsyncImage(
+                if (painter != null) {
+                    androidx.compose.foundation.Image(painter, null, Modifier.fillMaxSize().fadingEdge(bottom = 200.dp),
+                        contentScale = ContentScale.Crop)
+                } else AsyncImage(
                     model = thumbnail,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
