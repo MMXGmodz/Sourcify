@@ -9,6 +9,9 @@ internal fun songBackdropColors(coverColor: Color, background: Color, tintStreng
     background,
 )
 
+// Only the resolved song changes this seed. The animated backdrop changes every frame.
+internal val LocalPlayingSongColor = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Pair<String, Color>?>?> { null }
+
 val LocalSongColor = androidx.compose.runtime.compositionLocalOf { SourcifyThemeColor }
 
 internal fun artworkAccent(color: Color, dark: Boolean): Color =

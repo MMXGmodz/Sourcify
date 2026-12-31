@@ -108,6 +108,7 @@ class App :
             // Apply settings, including proxy configuration, before building extraction transport.
             initializeSettings()
             settingsReady.complete(Unit)
+            launch(Dispatchers.IO) { com.metrolist.music.lyrics.translationApiKeys.load(this@App) }
             launch(Dispatchers.IO) {
                 dataStore.data.map { it[AutoOfflineDataWifiKey] == true }.distinctUntilChanged().collect { enabled ->
                     com.metrolist.music.playback.OfflineDataSyncScheduler.configure(this@App, enabled)

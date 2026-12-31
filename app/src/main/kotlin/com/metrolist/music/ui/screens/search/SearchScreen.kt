@@ -61,6 +61,7 @@ import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
 import com.metrolist.music.constants.PauseSearchHistoryKey
 import com.metrolist.music.constants.SearchSource
+import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.constants.SearchSourceKey
 import com.metrolist.music.db.entities.SearchHistory
 import com.metrolist.music.playback.queues.YouTubeQueue
@@ -125,7 +126,9 @@ private fun SearchInputScreen(
         }
     }
 
-    var searchSource by rememberEnumPreference(SearchSourceKey, SearchSource.ONLINE)
+    var preference by rememberEnumPreference(SearchSourceKey, SearchSource.ONLINE)
+    val hideVideos by rememberPreference(HideVideoSongsKey, false)
+    val searchSource = preference.available(hideVideos)
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue())
     }
@@ -137,8 +140,9 @@ private fun SearchInputScreen(
         }
 
         focusManager.clearFocus()
+        if (searchSource.isLibrary) return
 
-        when (val parsedUrl = YouTubeUrlParser.parse(searchQuery)) {
+        when (val parsedUrl = YouTubeUrlParser.parse(searchQuery).takeIf { searchSource.includesYouTube }) {
             is YouTubeUrlParser.ParsedUrl.Video -> {
                 playerConnection?.playQueue(
                     YouTubeQueue(
@@ -160,7 +164,7 @@ private fun SearchInputScreen(
             }
 
             null -> {
-                navController.navigate(SearchRoutes.resultRoute(searchQuery))
+                navController.navigate(SearchRoutes.resultRoute(searchQuery, searchSource))
             }
         }
 
@@ -204,10 +208,7 @@ private fun SearchInputScreen(
                                     Text(
                                         text =
                                             stringResource(
-                                                when (searchSource) {
-                                                    SearchSource.LOCAL -> R.string.search_library
-                                                    SearchSource.ONLINE -> R.string.sc_search_all
-                                                },
+                                                if (searchSource == SearchSource.ONLINE) R.string.sc_search_all else searchSource.label,
                                             ),
                                         style =
                                             TextStyle(
@@ -238,28 +239,7 @@ private fun SearchInputScreen(
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = {
-                                    searchSource =
-                                        if (searchSource == SearchSource.ONLINE) {
-                                            SearchSource.LOCAL
-                                        } else {
-                                            SearchSource.ONLINE
-                                        }
-                                },
-                            ) {
-                                Icon(
-                                    painter =
-                                        painterResource(
-                                            when (searchSource) {
-                                                SearchSource.LOCAL -> R.drawable.library_music
-                                                SearchSource.ONLINE -> R.drawable.language
-                                            },
-                                        ),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
+                            SearchSourceButton(searchSource, hideVideos) { preference = it }
                         }
                     }
                 },
@@ -286,17 +266,19 @@ private fun SearchInputScreen(
                     .padding(top = paddingValues.calculateTopPadding())
                     .fillMaxSize(),
         ) {
-            when (searchSource) {
-                SearchSource.LOCAL -> {
+            when {
+                searchSource.isLibrary -> {
                     LocalSearchScreen(
+                        filesOnly = searchSource == SearchSource.FILES,
                         query = query.text,
                         onDismiss = { navController.navigateUp() },
                         pureBlack = pureBlack,
                     )
                 }
 
-                SearchSource.ONLINE -> {
+                else -> {
                     OnlineSearchScreen(
+                        source = searchSource,
                         query = query.text,
                         onQueryChange = { query = it },
                         onSearch = onSearchFromSuggestion,

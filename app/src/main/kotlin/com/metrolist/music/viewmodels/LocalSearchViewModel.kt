@@ -42,6 +42,22 @@ constructor(
     val query = MutableStateFlow("")
     val filter = MutableStateFlow(LocalFilter.ALL)
 
+    // Imported files can have no inLibrary date. Do not truncate to the library preview before filtering.
+    val fileResults = query.flatMapLatest { text ->
+        if (text.isBlank()) {
+            flowOf(LocalSearchResult("", LocalFilter.SONG, emptyMap()))
+        } else {
+            database.searchSongsExtended(text).map { songs ->
+                val files = songs.filter { it.song.isLocal || it.id.startsWith("local:") }
+                LocalSearchResult(text, LocalFilter.SONG, files.groupBy { LocalFilter.SONG })
+            }
+        }
+    }.flowOn(Dispatchers.Default).stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(),
+        LocalSearchResult("", LocalFilter.SONG, emptyMap()),
+    )
+
     val result =
         combine(
             query,
@@ -94,7 +110,7 @@ constructor(
             }
         }.flowOn(Dispatchers.Default).stateIn(
             viewModelScope,
-            SharingStarted.Lazily,
+            SharingStarted.WhileSubscribed(),
             LocalSearchResult("", filter.value, emptyMap())
         )
 

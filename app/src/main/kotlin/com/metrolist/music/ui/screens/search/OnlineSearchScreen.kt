@@ -65,6 +65,7 @@ import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
 import com.metrolist.music.constants.AutoRadioQueueKey
 import com.metrolist.music.constants.SuggestionItemHeight
+import com.metrolist.music.constants.SearchSource
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.playback.queues.ListQueue
@@ -77,12 +78,9 @@ import com.metrolist.music.ui.menu.YouTubePlaylistMenu
 import com.metrolist.music.ui.menu.YouTubeSongMenu
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.OnlineSearchSuggestionViewModel
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class, FlowPreview::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun OnlineSearchScreen(
     query: String,
@@ -90,6 +88,7 @@ fun OnlineSearchScreen(
     onSearch: (String) -> Unit,
     onDismiss: () -> Unit,
     pureBlack: Boolean,
+    source: SearchSource = SearchSource.ONLINE,
     viewModel: OnlineSearchSuggestionViewModel = hiltViewModel(),
 ) {
     val navController = LocalNavController.current
@@ -117,10 +116,8 @@ fun OnlineSearchScreen(
             }
     }
 
-    LaunchedEffect(query) {
-        snapshotFlow { query }.debounce(300L).collectLatest {
-            viewModel.query.value = it
-        }
+    LaunchedEffect(query, source) {
+        viewModel.query.value = query to source
     }
 
     LazyColumn(
@@ -132,7 +129,7 @@ fun OnlineSearchScreen(
                 .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background),
     ) {
         // Show parsed URL item at the top if present
-        if (viewState.isUrlQuery && viewState.parsedUrlItem != null) {
+        if (source.includesYouTube && viewState.isUrlQuery && viewState.parsedUrlItem != null) {
             item(key = "parsed_url_header") {
                 Column(
                     modifier =
@@ -396,7 +393,13 @@ fun OnlineSearchScreen(
             )
         }
 
-        items(viewState.suggestions, key = { "suggestion_$it" }) { query ->
+        if (source == SearchSource.SOUNDCLOUD && query.isNotBlank()) {
+            item(key = "soundcloud_query") {
+                SuggestionItem(query = query, online = true, onClick = { onSearch(query); onDismiss() },
+                    onFillTextField = { onSearch(query) }, pureBlack = pureBlack)
+            }
+        }
+        if (source.includesYouTube) items(viewState.suggestions, key = { "suggestion_$it" }) { query ->
             SuggestionItem(
                 query = query,
                 online = true,
@@ -412,7 +415,13 @@ fun OnlineSearchScreen(
             )
         }
 
-        if (viewState.items.isNotEmpty() && viewState.history.size + viewState.suggestions.size > 0) {
+        val suggestions = when (source) {
+            SearchSource.VIDEO -> viewState.items.filterIsInstance<SongItem>().filter { it.isVideoSong }
+            SearchSource.MUSIC -> viewState.items.filterNot { it is SongItem && it.isVideoSong }
+            SearchSource.ONLINE -> viewState.items
+            else -> emptyList()
+        }
+        if (suggestions.isNotEmpty() && viewState.history.size + viewState.suggestions.size > 0) {
             item(key = "search_divider") {
                 HorizontalDivider(
                     modifier = Modifier.animateItem(),
@@ -423,7 +432,7 @@ fun OnlineSearchScreen(
             }
         }
 
-        items(viewState.items, key = { "item_${it.id}" }) { item ->
+        items(suggestions, key = { "item_${it.id}" }) { item ->
             YouTubeListItem(
                 item = item,
                 isActive =

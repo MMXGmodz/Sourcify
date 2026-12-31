@@ -110,6 +110,9 @@ import com.metrolist.music.ui.menu.YouTubeArtistMenu
 import com.metrolist.music.ui.menu.YouTubePlaylistMenu
 import com.metrolist.music.ui.menu.YouTubeSongMenu
 import com.metrolist.music.utils.SearchRoutes
+import com.metrolist.music.constants.SearchSource
+import com.metrolist.music.constants.SearchSourceKey
+import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.OnlineSearchViewModel
 import kotlinx.coroutines.Dispatchers
@@ -167,21 +170,22 @@ fun OnlineSearchResult(
     }
 
     // Extract query from navigation arguments
-    val encodedQuery = navController.currentBackStackEntry?.arguments?.getString("query") ?: ""
-    val decodedQuery = remember(encodedQuery) { SearchRoutes.decodeQuery(encodedQuery) }
+    val decodedQuery = viewModel.query
+    var source by rememberSaveable { mutableStateOf(viewModel.source) }
+    var preference by rememberEnumPreference(SearchSourceKey, SearchSource.ONLINE)
 
-    var query by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+    var query by rememberSaveable(decodedQuery, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(decodedQuery, TextRange(decodedQuery.length)))
     }
 
     val onSearch: (String) -> Unit =
-        remember {
+        remember(source, pauseSearchHistory) {
             { searchQuery ->
                 if (searchQuery.isNotEmpty()) {
                     isSearchFocused = false
                     focusManager.clearFocus()
 
-                    navController.navigate(SearchRoutes.resultRoute(searchQuery)) {
+                    navController.navigate(SearchRoutes.resultRoute(searchQuery, source)) {
                         popUpTo(SearchRoutes.ROUTE) {
                             inclusive = true
                         }
@@ -198,27 +202,27 @@ fun OnlineSearchResult(
             }
         }
 
-    // Update query when decodedQuery changes
-    LaunchedEffect(decodedQuery) {
-        query = TextFieldValue(decodedQuery, TextRange(decodedQuery.length))
-    }
-
     // Clear video filter if hideVideoSongs setting is enabled and filter is set to FILTER_VIDEO
     LaunchedEffect(hideVideoSongs) {
-        if (hideVideoSongs && viewModel.filter.value == FILTER_VIDEO) {
+        if (hideVideoSongs && source == SearchSource.VIDEO) {
+            preference = SearchSource.ONLINE
+            navController.navigate(SearchRoutes.resultRoute(decodedQuery)) {
+                popUpTo(SearchRoutes.ROUTE) { inclusive = true }
+            }
+        } else if (hideVideoSongs && viewModel.filter.value == FILTER_VIDEO) {
             viewModel.filter.value = null
         }
     }
 
     val searchFilter by viewModel.filter.collectAsStateWithLifecycle()
-    val searchSummary = viewModel.summaryPage
+    val searchSummary = if (searchFilter == null) viewModel.summaryPage else null
     val itemsPage by remember(searchFilter) {
         derivedStateOf {
             viewModel.filteredItemsPage(searchFilter)
         }
     }
-    val includesSoundCloud = searchFilter == null || searchFilter == FILTER_SONG || searchFilter == FILTER_ARTIST
-    val youtubeFailed = viewModel.failedYouTubeFilters[searchFilter?.value.orEmpty()] == true
+    val includesSoundCloud = source.includesSoundCloud && (searchFilter == null || searchFilter == FILTER_SONG || searchFilter == FILTER_ARTIST)
+    val youtubeFailed = source.includesYouTube && viewModel.failedYouTubeFilters[searchFilter?.value.orEmpty()] == true
 
     LaunchedEffect(lazyListState, searchFilter) {
         snapshotFlow {
@@ -370,9 +374,12 @@ fun OnlineSearchResult(
             onValueChange = { newQuery ->
                 query = newQuery
             },
+            label = if (source == SearchSource.ONLINE) null else {
+                { Text(stringResource(source.label), maxLines = 1) }
+            },
             placeholder = {
                 Text(
-                    text = stringResource(R.string.sc_search_all),
+                    text = stringResource(if (source == SearchSource.ONLINE) R.string.sc_search_all else source.label),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -389,17 +396,27 @@ fun OnlineSearchResult(
                 }
             },
             trailingIcon = {
-                if (query.text.isNotEmpty()) {
-                    IconButton(
-                        onClick = {
+                Row {
+                    if (query.text.isNotEmpty()) {
+                        IconButton(onClick = {
                             query = TextFieldValue("")
-                        },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.close),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                            focusRequester.requestFocus()
+                        }) {
+                            Icon(painterResource(R.drawable.close), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    SearchSourceButton(source, hideVideoSongs) { selected ->
+                        preference = selected
+                        if (query.text.isNotBlank()) {
+                            focusManager.clearFocus()
+                            isSearchFocused = false
+                            navController.navigate(SearchRoutes.resultRoute(query.text, selected)) {
+                                popUpTo(SearchRoutes.ROUTE) { inclusive = true }
+                            }
+                        } else {
+                            source = selected
+                            focusRequester.requestFocus()
+                        }
                     }
                 }
             },
@@ -410,7 +427,7 @@ fun OnlineSearchResult(
             keyboardActions =
                 KeyboardActions(
                     onSearch = {
-                        onSearch(query.text)
+                        if (source.isLibrary) { isSearchFocused = false; focusManager.clearFocus() } else onSearch(query.text)
                     },
                 ),
             singleLine = true,
@@ -444,6 +461,12 @@ fun OnlineSearchResult(
                     },
         )
 
+        if (source.isLibrary) {
+            LocalSearchScreen(query.text, { focusManager.clearFocus() }, pureBlack = pureBlack,
+                filesOnly = source == SearchSource.FILES)
+            return@Column
+        }
+
         // Main content area below search bar
         Box(modifier = Modifier.weight(1f)) {
             Column(
@@ -471,7 +494,14 @@ fun OnlineSearchResult(
                         )
 
                 ChipsRow(
-                    chips = visibleChips,
+                    chips = visibleChips.filter { (category, _) ->
+                        when (source) {
+                            SearchSource.SOUNDCLOUD -> category == FILTER_SONG || category == FILTER_ARTIST
+                            SearchSource.MUSIC -> category != null && category != FILTER_VIDEO
+                            SearchSource.VIDEO -> category == FILTER_VIDEO
+                            else -> true
+                        }
+                    },
                     currentValue = searchFilter,
                     onValueUpdate = {
                         if (viewModel.filter.value != it) {
@@ -581,6 +611,7 @@ fun OnlineSearchResult(
             }
             if (isSearchFocused) {
                 OnlineSearchScreen(
+                    source = source,
                     query = query.text,
                     onQueryChange = { query = it },
                     onSearch = onSearch,

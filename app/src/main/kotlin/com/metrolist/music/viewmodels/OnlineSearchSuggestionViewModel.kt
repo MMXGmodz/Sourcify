@@ -6,6 +6,7 @@
 package com.metrolist.music.viewmodels
 
 import android.content.Context
+import com.metrolist.music.constants.SearchSource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.metrolist.innertube.YouTube
@@ -43,22 +44,24 @@ class OnlineSearchSuggestionViewModel
         @ApplicationContext val context: Context,
         database: MusicDatabase,
     ) : ViewModel() {
-        val query = MutableStateFlow("")
+        val query = MutableStateFlow("" to SearchSource.ONLINE)
         private val _viewState = MutableStateFlow(SearchSuggestionViewState())
         val viewState = _viewState.asStateFlow()
 
         init {
             viewModelScope.launch {
                 query
-                    .flatMapLatest { query ->
+                    .flatMapLatest { (query, source) ->
                         if (query.isEmpty()) {
                             database.searchHistory().map { history ->
                                 SearchSuggestionViewState(
                                     history = history,
                                 )
                             }
+                        } else if (!source.includesYouTube) {
+                            database.searchHistory(query).map { SearchSuggestionViewState(history = it.take(3)) }
                         } else {
-                            delay(250)
+                            delay(550)
                             // Check if query is a YouTube URL
                             val parsedUrl = YouTubeUrlParser.parse(query)
                             if (parsedUrl != null) {

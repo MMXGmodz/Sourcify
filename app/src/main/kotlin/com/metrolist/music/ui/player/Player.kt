@@ -199,6 +199,8 @@ import com.metrolist.music.ui.utils.ShowMediaInfo
 import com.metrolist.music.ui.utils.ShowOffsetDialog
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.makeTimeString
+import com.metrolist.music.soundcloud.TimedSoundCloudComment
+import com.metrolist.music.soundcloud.isSoundCloudId
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.utils.safeDataStoreEdit
@@ -1267,12 +1269,9 @@ fun BottomSheetPlayer(
 
             }
 
-            val commentTrack = mediaMetadata.id
-            if (state.isExpanded && com.metrolist.music.soundcloud.isSoundCloudId(commentTrack)) {
-                Box(Modifier.fillMaxWidth().height(mediaControlsSpacing.coerceAtLeast(24.dp)), contentAlignment = Alignment.Center) {
-                    androidx.compose.runtime.key(commentTrack) {
-                        com.metrolist.music.soundcloud.TimedSoundCloudComment(commentTrack, readPosition)
-                    }
+            if ((landscapePlayer || showInlineLyrics || musicVideoRequested) && isSoundCloudId(mediaMetadata.id)) {
+                Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+                    if (state.isExpanded) TimedSoundCloudComment(mediaMetadata.id, readPosition, compact = true)
                 }
             } else Spacer(Modifier.height(mediaControlsSpacing))
 
@@ -1842,6 +1841,18 @@ fun BottomSheetPlayer(
                                     isListenTogetherGuest = isListenTogetherGuest,
                                     compactLyrics = coverLyricsEnabled,
                                 )
+                            }
+                        }
+                        if (state.isExpanded && !showInlineLyrics && !musicVideoRequested) {
+                            mediaMetadata?.id?.takeIf(::isSoundCloudId)?.let { trackId ->
+                                Box(
+                                    Modifier.fillMaxSize().padding(
+                                        start = 16.dp, end = if (showCanvas) 72.dp else 16.dp, bottom = 12.dp,
+                                    ),
+                                    contentAlignment = Alignment.BottomCenter,
+                                ) {
+                                    TimedSoundCloudComment(trackId, readPosition)
+                                }
                             }
                         }
                         }

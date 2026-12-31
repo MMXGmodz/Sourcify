@@ -605,13 +605,19 @@ class MainActivity : FragmentActivity() {
             mutableStateOf(selectedThemeColor)
         }
 
+        val playingSongColor = remember { mutableStateOf<Pair<String, Color>?>(null) }
         val themeColorCache = remember { mutableMapOf<String, Color>() }
         val songEdits = remember { com.metrolist.music.utils.SongEditStore.get(this@MainActivity) }
 
         LaunchedEffect(playerConnection, enableDynamicTheme, selectedThemeColor) {
+            fun setSongColor(id: String?, color: Color?) {
+                themeColor = color ?: selectedThemeColor
+                playingSongColor.value = if (id != null && color != null) id to color else null
+            }
+
             val playerConnection = playerConnection
             if (playerConnection == null) {
-                themeColor = selectedThemeColor
+                setSongColor(null, null)
                 return@LaunchedEffect
             }
 
@@ -621,14 +627,14 @@ class MainActivity : FragmentActivity() {
             ) { song, _ -> song }.collectLatest { song ->
                     val selectedSongColor = song?.id?.let(songEdits::color)
                     if (selectedSongColor != null) {
-                        themeColor = Color(selectedSongColor)
+                        setSongColor(song?.id, Color(selectedSongColor))
                         return@collectLatest
                     }
                     if (song?.thumbnailUrl != null) {
                         val cached = themeColorCache[song.thumbnailUrl]
                         if (cached != null) {
                             withFrameNanos { }
-                            themeColor = cached
+                            setSongColor(song.id, cached)
                             return@collectLatest
                         }
                         withContext(Dispatchers.IO) {
@@ -651,17 +657,17 @@ class MainActivity : FragmentActivity() {
                                         androidx.palette.graphics.Palette.from(bitmap).maximumColorCount(8).resizeBitmapArea(100 * 100).generate(),
                                         selectedThemeColor.toArgb(),
                                     ).first()
-                                } ?: selectedThemeColor
-                                themeColorCache[song.thumbnailUrl] = extractedColor
+                                }
+                                if (extractedColor != null) themeColorCache[song.thumbnailUrl] = extractedColor
                                 withFrameNanos { }
-                                themeColor = extractedColor
+                                setSongColor(song.id, extractedColor)
                             } catch (e: Exception) {
                                 withFrameNanos { }
-                                themeColor = selectedThemeColor
+                                setSongColor(null, null)
                             }
                         }
                     } else {
-                        themeColor = selectedThemeColor
+                        setSongColor(null, null)
                     }
                 }
         }
@@ -1045,6 +1051,7 @@ class MainActivity : FragmentActivity() {
 
                 CompositionLocalProvider(
                     com.metrolist.music.ui.theme.LocalSongColor provides backdropColor,
+                    com.metrolist.music.ui.theme.LocalPlayingSongColor provides playingSongColor,
                     LocalDatabase provides database,
                     LocalNavController provides navController,
                     LocalContentColor provides if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface),

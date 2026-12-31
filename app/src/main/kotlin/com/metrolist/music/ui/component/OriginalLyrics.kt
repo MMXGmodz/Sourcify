@@ -121,7 +121,6 @@ import com.metrolist.music.R
 import com.metrolist.music.constants.AiProviderKey
 import com.metrolist.music.constants.AiSystemPromptKey
 import com.metrolist.music.constants.DarkModeKey
-import com.metrolist.music.constants.DeeplApiKey
 import com.metrolist.music.constants.DeeplFormalityKey
 import com.metrolist.music.constants.LyricsAnimationStyle
 import com.metrolist.music.constants.LyricsAnimationStyleKey
@@ -134,8 +133,6 @@ import com.metrolist.music.constants.LyricsRomanizeList
 import com.metrolist.music.constants.LyricsScrollKey
 import com.metrolist.music.constants.LyricsTextPositionKey
 import com.metrolist.music.constants.LyricsTextSizeKey
-import com.metrolist.music.constants.OpenRouterApiKey
-import com.metrolist.music.constants.OpenRouterBaseUrlKey
 import com.metrolist.music.constants.OpenRouterModelKey
 import com.metrolist.music.constants.PlayerBackgroundStyle
 import com.metrolist.music.constants.PlayerBackgroundStyleKey
@@ -171,6 +168,7 @@ import com.metrolist.music.ui.screens.settings.defaultList
 import com.metrolist.music.ui.utils.fadingEdge
 import com.metrolist.music.utils.ComposeToImage
 import com.metrolist.music.utils.rememberEnumPreference
+import com.metrolist.music.lyrics.translationApiKeys
 import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -217,10 +215,10 @@ fun OriginalLyrics(
     val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 24f)
     val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
 
-    val openRouterApiKey by rememberPreference(OpenRouterApiKey, "")
-    val deeplApiKey by rememberPreference(DeeplApiKey, "")
     val aiProvider by rememberPreference(AiProviderKey, "OpenRouter")
-    val openRouterBaseUrl by rememberPreference(OpenRouterBaseUrlKey, "https://openrouter.ai/api/v1/chat/completions")
+    val credentials = translationApiKeys.keys
+    val apiKey = credentials.key(aiProvider)
+    val baseUrl = credentials.url(aiProvider)
     val openRouterModel by rememberPreference(OpenRouterModelKey, "google/gemini-2.5-flash-lite")
     val translateLanguage by rememberPreference(TranslateLanguageKey, "en")
     val translateMode by rememberPreference(TranslateModeKey, "Literal")
@@ -363,7 +361,7 @@ fun OriginalLyrics(
     val translationStatus by LyricsTranslationHelper.status.collectAsStateWithLifecycle()
 
     // Track composition lifecycle
-    DisposableEffect(lines, currentSong?.id, translateLanguage, translateMode, aiProvider, openRouterApiKey, deeplApiKey, openRouterBaseUrl, openRouterModel, aiSystemPrompt, deeplFormality) {
+    DisposableEffect(lines, currentSong?.id, translateLanguage, translateMode, aiProvider, apiKey, baseUrl, openRouterModel, aiSystemPrompt, deeplFormality) {
         LyricsTranslationHelper.setCompositionActive(true)
         onDispose {
             LyricsTranslationHelper.setCompositionActive(false)
@@ -372,13 +370,13 @@ fun OriginalLyrics(
     }
 
     // Load translations from database on initial display
-    LaunchedEffect(lines, lyricsEntity, translateLanguage, translateMode, aiProvider, openRouterBaseUrl, openRouterModel, aiSystemPrompt, deeplFormality) {
+    LaunchedEffect(lines, lyricsEntity, translateLanguage, translateMode, aiProvider, baseUrl, openRouterModel, aiSystemPrompt, deeplFormality) {
         if (lines.isNotEmpty() && lyricsEntity != null) {
             LyricsTranslationHelper.loadTranslationsFromDatabase(
                 lyrics = lines,
                 lyricsEntity = lyricsEntity,
                 targetLanguage = translateLanguage,
-                mode = LyricsTranslationHelper.translationIdentity(translateMode, aiProvider, openRouterBaseUrl, openRouterModel, aiSystemPrompt, deeplFormality),
+                mode = LyricsTranslationHelper.translationIdentity(translateMode, aiProvider, baseUrl, openRouterModel, aiSystemPrompt, deeplFormality),
             )
         }
     }
@@ -386,28 +384,26 @@ fun OriginalLyrics(
     val aiApiKeyRequiredStr = stringResource(R.string.ai_api_key_required)
 
     // Listen for manual trigger
-    LaunchedEffect(showLyrics, lines, translateLanguage, translateMode, aiProvider, openRouterApiKey, deeplApiKey, openRouterBaseUrl, openRouterModel, deeplFormality, aiSystemPrompt, currentSong?.id) {
+    LaunchedEffect(showLyrics, lines, translateLanguage, translateMode, aiProvider, apiKey, baseUrl, openRouterModel, deeplFormality, aiSystemPrompt, currentSong?.id) {
         LyricsTranslationHelper.manualTrigger.collect {
-            val effectiveApiKey = if (aiProvider == "DeepL") deeplApiKey else openRouterApiKey
-            if (showLyrics && lines.isNotEmpty() && effectiveApiKey.isNotBlank()) {
+            if (showLyrics && lines.isNotEmpty() && apiKey.isNotBlank()) {
                 LyricsTranslationHelper.translateLyrics(
                     lyrics = lines,
                     targetLanguage = translateLanguage,
-                    apiKey = openRouterApiKey,
-                    baseUrl = openRouterBaseUrl,
+                    apiKey = apiKey,
+                    baseUrl = baseUrl,
                     model = openRouterModel,
                     mode = translateMode,
                     scope = scope,
                     context = context,
                     provider = aiProvider,
-                    deeplApiKey = deeplApiKey,
                     deeplFormality = deeplFormality,
                     useStreaming = true,
                     songId = currentSong?.id ?: "",
                     database = database,
                     systemPrompt = aiSystemPrompt,
                 )
-            } else if (effectiveApiKey.isBlank()) {
+            } else if (apiKey.isBlank()) {
                 Toast.makeText(context, aiApiKeyRequiredStr, Toast.LENGTH_SHORT).show()
             }
         }

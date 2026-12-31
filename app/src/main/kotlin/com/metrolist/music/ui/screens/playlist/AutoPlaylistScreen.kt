@@ -1030,9 +1030,12 @@ enum class PlaylistType {
 
 @Composable
 fun AutoPlaylistScreen(navController: NavController, viewModel: AutoPlaylistViewModel = hiltViewModel()) {
-    val item by viewModel.likedSongs.collectAsStateWithLifecycle(null)
-    val accent = com.metrolist.music.utils.rememberPlaylistColor("auto:${viewModel.playlist}")
-    com.metrolist.music.ui.component.ArtworkPage(item?.firstOrNull()?.song?.thumbnailUrl, colorOverride = accent?.let { androidx.compose.ui.graphics.Color(it) }) {
+    PlaylistArtworkPage(
+        playlistId = "auto:${viewModel.playlist}",
+        songs = viewModel.likedSongs,
+        id = { it.id },
+        thumbnail = { it.thumbnailUrl },
+    ) {
         AutoPlaylistScreenContent(navController, viewModel)
     }
 }

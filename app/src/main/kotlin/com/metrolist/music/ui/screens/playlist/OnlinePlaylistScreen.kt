@@ -728,8 +728,13 @@ private fun OnlinePlaylistHeader(
 @Composable
 fun OnlinePlaylistScreen(navController: NavController, viewModel: OnlinePlaylistViewModel = hiltViewModel()) {
     val item by viewModel.playlist.collectAsStateWithLifecycle(null)
-    val accent = com.metrolist.music.utils.rememberPlaylistColor(item?.id.orEmpty())
-    com.metrolist.music.ui.component.ArtworkPage(item?.thumbnail, colorOverride = accent?.let { androidx.compose.ui.graphics.Color(it) }) {
+    PlaylistArtworkPage(
+        playlistId = item?.id.orEmpty(),
+        songs = viewModel.playlistSongs,
+        id = { it.id },
+        thumbnail = { it.thumbnail },
+        cover = item?.thumbnail,
+    ) {
         OnlinePlaylistScreenContent(navController, viewModel)
     }
 }

@@ -1214,8 +1214,13 @@ fun uriToByteArray(
 @Composable
 fun LocalPlaylistScreen(navController: NavController, viewModel: LocalPlaylistViewModel = hiltViewModel()) {
     val item by viewModel.playlist.collectAsStateWithLifecycle(null)
-    val accent = com.metrolist.music.utils.rememberPlaylistColor(item?.playlist?.browseId ?: viewModel.playlistId)
-    com.metrolist.music.ui.component.ArtworkPage(item?.thumbnails?.firstOrNull(), colorOverride = accent?.let { androidx.compose.ui.graphics.Color(it) }) {
+    PlaylistArtworkPage(
+        playlistId = item?.playlist?.browseId ?: viewModel.playlistId,
+        songs = viewModel.playlistSongs,
+        id = { it.song.id },
+        thumbnail = { it.song.thumbnailUrl },
+        cover = item?.thumbnails?.firstOrNull(),
+    ) {
         LocalPlaylistScreenContent(navController, viewModel)
     }
 }

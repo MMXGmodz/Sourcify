@@ -28,6 +28,11 @@ import com.metrolist.music.LocalNavController
 import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.R
 import com.metrolist.music.ui.theme.screenHeaderBrush
+import com.metrolist.music.constants.SearchSource
+import com.metrolist.music.constants.SearchSourceKey
+import com.metrolist.music.constants.HideVideoSongsKey
+import com.metrolist.music.utils.rememberEnumPreference
+import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.utils.SearchRoutes
 import com.metrolist.music.viewmodels.MoodAndGenresViewModel
 
@@ -55,12 +60,17 @@ fun SearchBrowseScreen(onSearch: () -> Unit, accountButton: @Composable () -> Un
         BrowseCategory("Rock", Color(0xFFBA1F35), R.drawable.album, SearchRoutes.resultRoute("rock music")),
         BrowseCategory("Latin", Color(0xFFD0087F), R.drawable.album, SearchRoutes.resultRoute("latin music")),
     )
-    SearchBrowseContent(primary + backend.ifEmpty { fallback }, onSearch, { navController.navigate(it) }, accountButton, playlists, viewModel::loadBrowsePlaylists, artwork, viewModel::loadCategoryArtwork)
+    var preference by rememberEnumPreference(SearchSourceKey, SearchSource.ONLINE)
+    val hideVideos by rememberPreference(HideVideoSongsKey, false)
+    SearchBrowseContent(primary + backend.ifEmpty { fallback }, onSearch, { navController.navigate(it) }, accountButton, playlists, viewModel::loadBrowsePlaylists, artwork, viewModel::loadCategoryArtwork, preference.available(hideVideos)) {
+        SearchSourceButton(preference.available(hideVideos), hideVideos) { preference = it }
+    }
 }
 
 @Composable
 internal fun SearchBrowseContent(categories: List<BrowseCategory>, onSearch: () -> Unit, onCategory: (String) -> Unit,
-    accountButton: @Composable () -> Unit = {}, playlists: List<com.metrolist.innertube.models.PlaylistItem> = emptyList(), onRetry: () -> Unit = {}, artwork: Map<String,String?> = emptyMap(), onNeedArtwork: (String)->Unit = {}) {
+    accountButton: @Composable () -> Unit = {}, playlists: List<com.metrolist.innertube.models.PlaylistItem> = emptyList(), onRetry: () -> Unit = {}, artwork: Map<String,String?> = emptyMap(), onNeedArtwork: (String)->Unit = {},
+    source: SearchSource = SearchSource.ONLINE, sourceButton: @Composable () -> Unit = {}) {
     val bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
     var expanded by remember { mutableStateOf(setOf<String>()) }
     fun category(title: String, query: String, color: Long) = BrowseCategory(title, Color(color), R.drawable.album, SearchRoutes.resultRoute(query))
@@ -109,12 +119,14 @@ internal fun SearchBrowseContent(categories: List<BrowseCategory>, onSearch: () 
             border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.3f)),
         ) {
             Row(
-                Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                Modifier.padding(start = 20.dp, end = 6.dp).heightIn(min = 60.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(painterResource(R.drawable.search), null, tint = colors.primary)
-                Text(stringResource(R.string.search_listen_prompt), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(if (source == SearchSource.ONLINE) R.string.search_listen_prompt else source.label),
+                    style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                sourceButton()
             }
         }
         LazyVerticalGrid(columns=GridCells.Fixed(2),modifier=Modifier.weight(1f),contentPadding=PaddingValues(16.dp,24.dp,16.dp,bottom+16.dp),

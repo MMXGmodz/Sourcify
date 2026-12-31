@@ -60,6 +60,9 @@ class SearchBrowseRenderTest {
                                 onSearch = { searches++ },
                                 onCategory = { selectedRoute = it },
                                 onRetry = { retries++ },
+                                sourceButton = {
+                                    SearchSourceButton(com.metrolist.music.constants.SearchSource.ONLINE, false) {}
+                                },
                             )
                         }
                     }

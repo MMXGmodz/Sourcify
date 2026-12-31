@@ -26,6 +26,7 @@ import com.metrolist.music.constants.HideYoutubeShortsKey
 import com.metrolist.music.constants.PauseSearchHistoryKey
 import com.metrolist.music.models.ItemsPage
 import com.metrolist.music.utils.SearchRoutes
+import com.metrolist.music.constants.SearchSource
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.get
 import com.metrolist.music.utils.reportException
@@ -47,7 +48,12 @@ constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     val query = SearchRoutes.decodeQuery(savedStateHandle.get<String>("query").orEmpty())
-    val filter = MutableStateFlow<YouTube.SearchFilter?>(null)
+    val source = SearchRoutes.source(savedStateHandle.get<String>("source"))
+    val filter = MutableStateFlow(when (source) {
+        SearchSource.VIDEO -> YouTube.SearchFilter.FILTER_VIDEO
+        SearchSource.MUSIC, SearchSource.SOUNDCLOUD -> YouTube.SearchFilter.FILTER_SONG
+        else -> null
+    })
     private var youtubeSummaryPage by mutableStateOf<SearchSummaryPage?>(null)
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
 
@@ -58,7 +64,7 @@ constructor(
     private var soundCloudTracksError by mutableStateOf<SoundCloudFailure?>(null)
     val failedYouTubeFilters = mutableStateMapOf<String, Boolean>()
     private val loadingYouTubePages = mutableSetOf<String>()
-    private var hideExplicitSoundCloud by mutableStateOf(context.dataStore.get(HideExplicitKey, false))
+    private var hideExplicitSoundCloud by mutableStateOf(true)
     private val visibleSoundCloudTracks get() = soundCloudTracks.filterExplicit(hideExplicitSoundCloud).filterIsInstance<SongItem>()
     val summaryPage get() = mergeSoundCloudSummary(youtubeSummaryPage, visibleSoundCloudTracks, soundCloudArtists)
     private var soundCloudArtists by mutableStateOf<List<com.metrolist.innertube.models.ArtistItem>>(emptyList())
@@ -99,8 +105,7 @@ constructor(
         val page = currentFilter?.value?.let { viewStateMap[it] }
         if (currentFilter != YouTube.SearchFilter.FILTER_SONG && currentFilter != YouTube.SearchFilter.FILTER_ARTIST) return page
         val songs = if (currentFilter == YouTube.SearchFilter.FILTER_ARTIST) soundCloudArtists else visibleSoundCloudTracks
-        if (page == null && songs.isEmpty()) return null
-        return ItemsPage(mergeSoundCloudSongs(page?.items.orEmpty(), songs), page?.continuation)
+        return sourcePage(source, page, songs)
     }
 
     fun searchSoundCloud(more: Boolean = false) {
@@ -196,9 +201,11 @@ constructor(
     }
 
     init {
-        searchSoundCloud()
-        searchSoundCloudArtists()
-        viewModelScope.launch {
+        if (source.includesSoundCloud) {
+            searchSoundCloud()
+            searchSoundCloudArtists()
+        }
+        if (source.includesYouTube) viewModelScope.launch {
             filter.collect { filter ->
                 if (filter == null) {
                     loadSummaryPage()
@@ -250,6 +257,7 @@ constructor(
     }
 
     fun loadMore() {
+        if (!source.includesYouTube) return
         val currentFilter = filter.value
         val filterValue = currentFilter?.value ?: return
         if (!loadingYouTubePages.add(filterValue)) return
@@ -278,3 +286,14 @@ constructor(
         }
     }
 }
+
+
+internal fun sourcePage(source: SearchSource, youtube: ItemsPage?, soundCloud: List<YTItem>): ItemsPage? =
+    when (source) {
+        SearchSource.SOUNDCLOUD -> ItemsPage(soundCloud, null)
+        SearchSource.MUSIC -> youtube?.copy(items = youtube.items.filterNot { it is SongItem && it.isVideoSong })
+        SearchSource.ONLINE -> if (youtube == null && soundCloud.isEmpty()) null else
+            ItemsPage(mergeSoundCloudSongs(youtube?.items.orEmpty(), soundCloud), youtube?.continuation)
+        SearchSource.VIDEO -> youtube
+        SearchSource.LOCAL, SearchSource.FILES -> null
+    }

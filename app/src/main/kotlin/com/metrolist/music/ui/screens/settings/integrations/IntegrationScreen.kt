@@ -40,6 +40,17 @@ fun IntegrationScreen(
             .padding(horizontal = 16.dp),
     ) {
         IntegrationCard(
+            title = stringResource(R.string.api_keys_title),
+            items = listOf(
+                IntegrationCardItem(
+                    icon = painterResource(R.drawable.key),
+                    title = { Text(stringResource(R.string.api_keys_manage)) },
+                    description = { Text(stringResource(R.string.api_keys_summary)) },
+                    onClick = { navController.navigate("settings/integrations/api_keys") },
+                ),
+            ),
+        )
+        IntegrationCard(
             title = stringResource(R.string.lossless_integrations),
             items = com.metrolist.music.utils.LosslessProvider.entries.map { provider ->
                 IntegrationCardItem(icon = painterResource(R.drawable.music_note),

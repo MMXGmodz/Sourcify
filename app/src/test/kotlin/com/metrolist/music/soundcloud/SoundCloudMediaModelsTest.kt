@@ -116,6 +116,16 @@ class SoundCloudMediaModelsTest {
         assertNull(CommentTimeline(emptyList()).at(0))
     }
 
+    @Test fun longCommentsGetExtraReadingTimeUntilTheNextComment() {
+        val long = SoundCloudComment(11, "a".repeat(150), null, 1000, "")
+        val next = SoundCloudComment(12, "Hi", null, 5800, "")
+        val timeline = CommentTimeline(listOf(long, next))
+        assertEquals(long, timeline.at(5799))
+        assertEquals(next, timeline.at(5800))
+        assertNull(timeline.at(8800))
+        assertNull(CommentTimeline(listOf(long)).at(7000))
+    }
+
     @Test fun repostsKeepOriginalArtistAndExcludeUploadsAndPlaylists() {
         val page = parseSoundCloudPage(JSONObject("""{"collection":[
             {"type":"track-repost","track":{"id":7,"title":"Track","user":{"id":12,"username":"Artist","avatar_url":"https://i1.sndcdn.com/avatar-large.jpg"}}},
