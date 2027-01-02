@@ -515,8 +515,9 @@ fun SongMenu(
                 bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
             ),
     ) {
-        item { RenameSongAction(song.toMediaMetadata(), onDismiss)
-        DownloadExtrasAction(song.id) }
+        item { RenameSongAction(song.toMediaMetadata(), onDismiss) }
+        item { DownloadExtrasAction(song.id) }
+        item { Mp3ExportAction(song.toMediaMetadata(), onDismiss) }
         item { Spacer(Modifier.height(12.dp)) }
         item {
             NewActionGrid(

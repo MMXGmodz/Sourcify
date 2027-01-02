@@ -1,7 +1,13 @@
 package com.metrolist.music.utils
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
+import android.content.Intent
+import android.media.MediaFormat
+import com.metrolist.music.ui.menu.Mp3Document
+import org.robolectric.shadows.ShadowMediaExtractor
+import org.robolectric.shadows.util.DataSource
 import android.content.Context
 import android.content.pm.ProviderInfo
 import android.database.Cursor
@@ -51,6 +57,49 @@ class DownloadStorageProviderTest {
         val store = DownloadStorage(context, temporary.newFolder())
         store.setFolder(DocumentsContract.buildTreeDocumentUri(authority, "root"))
         return store to provider
+    }
+
+    @Test fun mp3DocumentPickerOffersAnEditableFileAndAcceptsCancellation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = mp3FileName("Artist", "Title.wav")
+        val request = Mp3Document.createIntent(context, name)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, request.action)
+        assertEquals("audio/mpeg", request.type)
+        assertEquals("Artist - Title.mp3", request.getStringExtra(Intent.EXTRA_TITLE))
+        assertNull(Mp3Document.parseResult(Activity.RESULT_CANCELED, null))
+    }
+
+    @Test fun exportsToSelectedDocumentAndCleansUpCancelledCopies() = runBlocking {
+        val (store, provider) = setup()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = DocumentsContract.buildDocumentUriUsingTree(requireNotNull(store.folderUri), "root")
+        fun pick(name: String): android.net.Uri {
+            val uri = DocumentsContract.createDocument(context.contentResolver, root, "audio/mpeg", name)
+            return checkNotNull(Mp3Document.parseResult(Activity.RESULT_OK, Intent().setData(uri)))
+        }
+        val id = "local:9fd1d6e2-dd38-4919-8c1b-ac9474d89dca"
+        val audio = File(context.filesDir, "local_audio/${id.removePrefix("local:")}/audio")
+        audio.parentFile!!.mkdirs()
+        val bytes = "ID3".toByteArray() + ByteArray(16384)
+        audio.writeBytes(bytes)
+        ShadowMediaExtractor.addTrack(DataSource.toDataSource(audio.path),
+            MediaFormat.createAudioFormat("audio/mpeg", 44100, 2), bytes)
+        val selected = pick("Renamed.mp3")
+        exportMp3(context, id, selected) { error("A local song needs no download lookup") }
+        val saved = provider.files.getValue(DocumentsContract.getDocumentId(selected))
+        assertEquals("Renamed.mp3", saved.name)
+        assertArrayEquals(bytes, saved.readBytes())
+        val cancelled = pick("Cancelled.mp3")
+        try {
+            exportMp3(context, "download", cancelled) {
+                ArchiveAudio(128) { throw kotlinx.coroutines.CancellationException("cancel") }
+            }
+            fail("Cancellation must propagate")
+        } catch (_: kotlinx.coroutines.CancellationException) { }
+        assertFalse(provider.files.containsKey(DocumentsContract.getDocumentId(cancelled)))
+        assertTrue(context.cacheDir.listFiles().orEmpty().none { it.name.startsWith("mp3-source-") })
+        assertEquals("keep", provider.files.getValue("user-original").readText())
+        assertArrayEquals(bytes, audio.readBytes())
     }
 
     @Test fun exportedOriginalIsVerifiedRegisteredAndSeekableWithoutNetwork() = runBlocking {

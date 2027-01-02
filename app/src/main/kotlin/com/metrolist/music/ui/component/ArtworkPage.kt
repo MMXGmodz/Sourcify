@@ -1,5 +1,7 @@
 package com.metrolist.music.ui.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,31 +23,41 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ArtworkPage(url: String?, colorOverride: Color? = null, content: @Composable () -> Unit) {
+fun ArtworkPage(
+    url: String?,
+    colorOverride: Color? = null,
+    animateColors: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val context = LocalContext.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val resolved by produceState<Pair<String?, Color>?>(null, url, colorOverride) {
-        value = null
-        if (colorOverride != null) return@produceState
-        val color = withContext(Dispatchers.IO) {
+    val resolved by produceState(colorOverride ?: Color.Gray, url, colorOverride, animateColors) {
+        if (colorOverride != null || url == null) {
+            value = colorOverride ?: Color.Gray
+            return@produceState
+        }
+        // Keep the last song color until the fallback artwork is ready.
+        if (!animateColors) value = Color.Gray
+        value = withContext(Dispatchers.IO) {
             try {
-                if (url == null) Color.Gray else {
-                    val image = context.imageLoader.execute(ImageRequest.Builder(context).data(url).size(100, 100).allowHardware(false).build()).image
-                    image?.toBitmap()?.let {
-                        PlayerColorExtractor.extractGradientColors(Palette.from(it).maximumColorCount(8).generate(), 0xFF808080.toInt()).first()
-                    } ?: Color.Gray
-                }
+                val image = context.imageLoader.execute(ImageRequest.Builder(context).data(url).size(100, 100).allowHardware(false).build()).image
+                image?.toBitmap()?.let {
+                    PlayerColorExtractor.extractGradientColors(Palette.from(it).maximumColorCount(8).generate(), 0xFF808080.toInt()).first()
+                } ?: Color.Gray
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { Color.Gray }
         }
-        value = url to color
     }
-    val color = colorOverride ?: resolved?.takeIf { it.first == url }?.second ?: Color.Gray
-    MetrolistTheme(darkTheme = dark, themeColor = color) {
+    val target = colorOverride ?: resolved
+    val animation = if (animateColors) tween<Color>(durationMillis = 600) else null
+    MetrolistTheme(darkTheme = dark, themeColor = target, colorAnimation = animation) {
+        val color = if (animation == null) target else
+            animateColorAsState(target, animationSpec = animation, label = "playlistBackdrop").value
         CompositionLocalProvider(LocalSongColor provides color) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(songBackdropColors(color, MaterialTheme.colorScheme.background)))) {
-            content()
-        }
+            val gradient = Brush.verticalGradient(songBackdropColors(color, MaterialTheme.colorScheme.background))
+            Box(Modifier.fillMaxSize().background(gradient)) {
+                content()
+            }
         }
     }
 }

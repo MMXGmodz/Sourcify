@@ -36,6 +36,7 @@ fun LocalAudioScreen(navController: NavController) {
     val context = LocalContext.current
     val database = LocalDatabase.current
     val player = LocalPlayerConnection.current
+    val exporter = com.metrolist.music.ui.menu.LocalMp3Export.current
     val scope = rememberCoroutineScope()
     val store = remember(context) { LocalAudioStore.get(context) }
     val tracks by store.tracks.collectAsStateWithLifecycle()
@@ -98,6 +99,9 @@ fun LocalAudioScreen(navController: NavController) {
                         Text(listOfNotNull(track.codec, track.sampleRate?.let { "${it / 1000.0} kHz" },
                             stringResource(if (track.isLossless) R.string.local_audio_lossless else R.string.local_audio_lossy)).joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { exporter.prepare(display) }, enabled = !busy) {
+                        Icon(painterResource(R.drawable.upload), stringResource(R.string.export_mp3))
                     }
                     IconButton(onClick = { removing = track }, enabled = !busy) {
                         Icon(painterResource(R.drawable.delete), stringResource(R.string.delete))

@@ -1558,6 +1558,10 @@
     <string name="export_zip_failed">ZIP-Export fehlgeschlagen. Prüfe freien Speicher und den Dateizugriff.</string>
     <string name="export_zip_complete">%1$d Songs exportiert</string>
     <string name="export_zip_title">Playlist als ZIP exportieren</string>
+    <string name="export_mp3">Als MP3 exportieren</string>
+    <string name="export_mp3_offline">Lade den Song zuerst vollständig herunter oder importiere die Audiodatei.</string>
+    <string name="export_mp3_complete">MP3 gespeichert</string>
+    <string name="export_mp3_failed">MP3-Export fehlgeschlagen. Prüfe das Audioformat und den freien Speicher am Ziel.</string>
     <string name="playlist_import_sources">Spotify nach Anmeldung, öffentliche Deezer-/YouTube-Music-Links oder CSV/M3U-Dateien importieren. Spotify benötigt einmalig eine eigene Entwickler-Client-ID und API-Zugriff. Bis zu 200 Songs; prüfe die YouTube-Music-Treffer vor dem Speichern.</string>
     <string name="playlist_import_link">Playlist-Link</string>
     <string name="playlist_import_file">CSV- / M3U-Datei auswählen</string>

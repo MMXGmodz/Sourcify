@@ -297,6 +297,7 @@ fun YouTubeSongMenu(
         ),
     ) {
         item { RenameSongAction(song.toMediaMetadata(), onDismiss) }
+        item { Mp3ExportAction(song.toMediaMetadata(), onDismiss) }
         item { Spacer(Modifier.height(12.dp)) }
         item {
             NewActionGrid(

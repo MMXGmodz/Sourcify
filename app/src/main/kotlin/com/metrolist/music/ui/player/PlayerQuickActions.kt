@@ -26,7 +26,7 @@ internal fun PlayerQuickActions(song: MediaMetadata, onDismiss: () -> Unit, onCa
     if (com.metrolist.music.soundcloud.isSoundCloudId(song.id)) {
         SongEditAction(song, onDismiss)
         LyricsVisibilityAction(song.id)
-        com.metrolist.music.soundcloud.SoundCloudMenu(song, onDismiss)
+        com.metrolist.music.soundcloud.SoundCloudMenu(song, onDismiss, scrollable = false)
         return
     }
     val database = LocalDatabase.current
@@ -66,4 +66,5 @@ internal fun PlayerQuickActions(song: MediaMetadata, onDismiss: () -> Unit, onCa
         onClick = { playlist = true },
     )))
     DownloadExtrasAction(song.id)
+    com.metrolist.music.ui.menu.Mp3ExportAction(song, onDismiss)
 }

@@ -1063,7 +1063,9 @@ class MainActivity : FragmentActivity() {
                     LocalListenTogetherManager provides listenTogetherManager,
                     LocalChangelogState provides showChangelog,
                     LocalArtistNameAliases provides artistNameAliases,
+                    com.metrolist.music.ui.menu.LocalMp3Export provides hiltViewModel<com.metrolist.music.viewmodels.Mp3ExportViewModel>(),
                 ) {
+                    com.metrolist.music.ui.menu.Mp3ExportHost()
                     if (showChangelog.value) {
                         ChangelogScreen(onDismiss = { showChangelog.value = false })
                     }

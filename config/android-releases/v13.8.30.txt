@@ -1,0 +1,8 @@
+Sourcify 13.8.30 für Android
+
+• Einzelne Songs als MP3 speichern. Öffne das Drei-Punkte-Menü eines Songs und wähle „Als MP3 exportieren“. Du bestimmst Dateinamen und Speicherort. Der Export funktioniert mit importierten Dateien und vollständig gespeicherten Songs von YouTube Music und SoundCloud. Vorhandene MP3s werden unverändert kopiert. Andere unterstützte Audioformate wandelt Sourcify direkt auf dem Gerät um.
+• Bei „Automatisch vom Song“ gehen die Playlistfarben beim Titelwechsel weich ineinander über.
+• SoundCloud-Kommentare blenden sich dezenter ein. Profilbild, Zeitstempel und Fortschrittsring bleiben sichtbar.
+
+Installation
+Installiere Sourcify.apk direkt über der offiziellen Version ab 13.8.27 oder der gleich signierten Testversion. Eine Deinstallation ist dafür nicht nötig. Bei älteren Versionen mit einem anderen Signierschlüssel sichere vor einer Neuinstallation deine Daten und Downloads.

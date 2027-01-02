@@ -1,6 +1,8 @@
 package com.metrolist.music.soundcloud
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -23,7 +25,7 @@ import androidx.media3.exoplayer.offline.DownloadService
 import com.metrolist.music.playback.ExoDownloadService
 
 @Composable
-internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit) {
+internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit, scrollable: Boolean = true) {
     val database = LocalDatabase.current
     val connection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
@@ -39,7 +41,8 @@ internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit) {
     com.metrolist.music.ui.menu.AddToPlaylistDialog(isVisible = playlist, allowSyncing = false,
         onGetSong = { database.withTransaction { insert(metadata) }; listOf(metadata.id) },
         onGetSongIds = { listOf(metadata.id) }, onDismiss = { playlist = false })
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val scroll = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
+    Column(Modifier.fillMaxWidth().then(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(metadata.title, style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.sc_title), color = SoundCloudOrange)
         val downloading = download?.state in listOf(Download.STATE_QUEUED, Download.STATE_DOWNLOADING, Download.STATE_RESTARTING)
@@ -58,6 +61,7 @@ internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit) {
             }))
         }
         com.metrolist.music.ui.menu.DownloadExtrasAction(metadata.id)
+        com.metrolist.music.ui.menu.Mp3ExportAction(metadata, onDismiss)
         TextButton(onClick = { info = true }) {
             Icon(painterResource(R.drawable.info), null)
             Spacer(Modifier.width(12.dp))

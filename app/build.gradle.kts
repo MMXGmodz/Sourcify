@@ -50,8 +50,8 @@ android {
         minSdk = 26
         targetSdk = 36
         buildConfigField("Boolean", "TV_INTERFACE", "false")
-        versionCode = 197
-        versionName = "13.8.29"
+        versionCode = 198
+        versionName = "13.8.30"
         val baseVersionName = requireNotNull(versionName)
         buildConfigField("String", "BASE_VERSION_NAME", "\"$baseVersionName\"")
         buildCommit?.let { versionName = "$baseVersionName+$it" }
@@ -300,6 +300,7 @@ dependencies {
     implementation(libs.media3)
     implementation("androidx.media3:media3-exoplayer-hls:${libs.versions.media3.get()}")
     implementation("androidx.media3:media3-muxer:${libs.versions.media3.get()}")
+    implementation("de.sciss:jump3r:1.0.5")
     implementation(libs.media3.session)
     implementation(libs.media3.okhttp)
 

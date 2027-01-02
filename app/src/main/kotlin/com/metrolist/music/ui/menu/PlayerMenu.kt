@@ -325,6 +325,7 @@ fun PlayerMenu(
         item { PlayerSleepTimerAction() }
         item { SongCanvasAction(mediaMetadata.id) }
         item { DownloadExtrasAction(mediaMetadata.id) }
+        item { Mp3ExportAction(mediaMetadata, onDismiss) }
         item {
             Material3MenuGroup(items = listOf(Material3MenuItemData(
                 title = { Text(stringResource(R.string.share)) },

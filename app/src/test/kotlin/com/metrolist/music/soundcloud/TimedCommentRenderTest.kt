@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.metrolist.music.ui.theme.MetrolistTheme
+import com.metrolist.music.utils.makeTimeString
 import kotlinx.coroutines.*
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -94,14 +95,17 @@ class TimedCommentRenderTest {
             File("build/ui-previews/soundcloud-timed-comment.png").apply { parentFile.mkdirs() }
                 .outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             assertTrue(visible, visible.contains("Mira") && visible.contains(first.body))
+            assertTrue(visible.contains(makeTimeString(first.timestampMs)))
             val replacement = renderAt(19400)
             assertTrue(replacement, replacement.contains("Noah") && replacement.contains(second.body))
+            assertTrue(replacement.contains(makeTimeString(second.timestampMs)))
             assertFalse(replacement.contains(first.body))
             assertFalse(renderAt(30000).contains(second.body))
             assertTrue(renderAt(17600).contains(first.body))
             compact = true
             val condensed = renderAt(19400)
             assertTrue(condensed, condensed.contains("Noah") && condensed.contains(second.body))
+            assertFalse(condensed.contains(makeTimeString(second.timestampMs)))
         } finally {
             controller.pause().stop().destroy()
             recomposer.cancel()

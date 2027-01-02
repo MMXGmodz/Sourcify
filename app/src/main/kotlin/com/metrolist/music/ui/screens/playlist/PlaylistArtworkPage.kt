@@ -33,5 +33,5 @@ internal fun <T> PlaylistArtworkPage(
         } ?: rememberSongEditColor(first?.let(id))?.let { Color(it) }
     } else choice.custom?.let { Color(it) }
 
-    ArtworkPage(url, colorOverride = accent, content = content)
+    ArtworkPage(url, colorOverride = accent, animateColors = choice.fromSong, content = content)
 }
