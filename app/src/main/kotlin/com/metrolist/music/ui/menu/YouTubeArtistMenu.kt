@@ -55,6 +55,10 @@ fun YouTubeArtistMenu(
     artist: ArtistItem,
     onDismiss: () -> Unit,
 ) {
+    if (com.metrolist.music.soundcloud.isSoundCloudArtistId(artist.id)) {
+        com.metrolist.music.soundcloud.SoundCloudArtistMenu(artist.id, artist.title, artist.thumbnail, onDismiss)
+        return
+    }
     val context = LocalContext.current
     val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current ?: return

@@ -40,7 +40,11 @@ private val ContextCardColor = Color(0xFF282828)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerContextCards(song: MediaMetadata, onNavigate: (String) -> Unit, beforeSongInfo: @Composable () -> Unit = {}, informationOnly: Boolean = false, onDismissInformation: () -> Unit = {}) {
-    val localAudio = com.metrolist.music.utils.LocalAudioStore.isLocalId(song.id)
+    if (com.metrolist.music.soundcloud.isSoundCloudId(song.id)) {
+        com.metrolist.music.soundcloud.SoundCloudPlayerContextCards(song, onNavigate, beforeSongInfo, informationOnly, onDismissInformation)
+        return
+    }
+    val localAudio = com.metrolist.music.utils.LocalAudioStore.isLocalId(song.id) || com.metrolist.music.soundcloud.isSoundCloudId(song.id)
     val context = LocalContext.current
     val database = LocalDatabase.current
     if (LocalPlayerConnection.current == null) return

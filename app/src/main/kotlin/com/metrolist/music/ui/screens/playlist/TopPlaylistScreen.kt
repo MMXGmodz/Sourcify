@@ -735,10 +735,12 @@ private fun TopPlaylistHeader(
 
 @Composable
 fun TopPlaylistScreen(navController: NavController, viewModel: TopPlaylistViewModel = hiltViewModel()) {
-    val accent = com.metrolist.music.utils.rememberPlaylistColor("auto:top")
-    val songs by viewModel.topSongs.collectAsStateWithLifecycle(null)
-    com.metrolist.music.ui.component.ArtworkPage(songs?.firstOrNull()?.song?.thumbnailUrl,
-        colorOverride = accent?.let { androidx.compose.ui.graphics.Color(it) }) {
+    PlaylistArtworkPage(
+        playlistId = "auto:top",
+        songs = viewModel.topSongs,
+        id = { it.id },
+        thumbnail = { it.thumbnailUrl },
+    ) {
         TopPlaylistScreenContent(navController, viewModel)
     }
 }

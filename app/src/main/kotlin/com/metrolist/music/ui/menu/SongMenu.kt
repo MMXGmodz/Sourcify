@@ -71,7 +71,7 @@ import com.metrolist.music.LocalDownloadUtil
 import com.metrolist.music.LocalListenTogetherManager
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.LocalSyncUtils
-import com.metrolist.music.ui.component.RenameSongAction
+import com.metrolist.music.ui.component.SongEditAction
 import com.metrolist.music.R
 import com.metrolist.music.constants.ListItemHeight
 import com.metrolist.music.constants.ListThumbnailSize
@@ -115,6 +115,10 @@ fun SongMenu(
 ) {
     var sharing by remember(originalSong.id) { mutableStateOf(false) }
     if (sharing) com.metrolist.music.ui.player.SongShareSheet(originalSong.toMediaMetadata(), onDismiss = { sharing = false })
+    if (com.metrolist.music.soundcloud.isSoundCloudId(originalSong.toMediaMetadata().id)) {
+        com.metrolist.music.soundcloud.SoundCloudMenu(originalSong.toMediaMetadata(), onDismiss)
+        return
+    }
     if (com.metrolist.music.utils.LocalAudioStore.isLocalId(originalSong.id)) {
         LocalAudioMenu(originalSong.toMediaMetadata(), onDismiss)
         return
@@ -511,8 +515,9 @@ fun SongMenu(
                 bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
             ),
     ) {
-        item { RenameSongAction(song.toMediaMetadata(), onDismiss)
-        DownloadExtrasAction(song.id) }
+        item { SongEditAction(song.toMediaMetadata(), onDismiss) }
+        item { DownloadExtrasAction(song.id) }
+        item { Mp3ExportAction(song.toMediaMetadata(), onDismiss) }
         item { Spacer(Modifier.height(12.dp)) }
         item {
             NewActionGrid(

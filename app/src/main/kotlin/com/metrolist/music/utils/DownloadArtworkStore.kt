@@ -7,7 +7,6 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 
 /** Download artwork belongs to the download, not the evictable image cache. */
 internal class DownloadArtworkStore(
@@ -165,8 +164,7 @@ internal class DownloadArtworkStore(
             return sha256("${uri.scheme}://${uri.rawAuthority}$path${uri.rawQuery?.let { "?$it" }.orEmpty()}")
         }
 
-        private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-            .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        private fun sha256(value: String): String = downloadFileKey(value)
 
         private fun matchesImageMime(bytes: ByteArray, mime: String?): Boolean {
             fun startsWith(vararg expected: Int) = bytes.size >= expected.size &&

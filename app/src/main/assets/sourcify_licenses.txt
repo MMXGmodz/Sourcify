@@ -7,6 +7,10 @@ Upstream revision: f758c86de9278481bcead7b0120786ca46398251
 
 Sourcify modifications: app branding, visual design, Canvas video backgrounds, automatic video matching, playback clipping and credits. Corresponding modified source is supplied alongside each APK as a source ZIP. Original copyright notices and licenses are retained in that source.
 
+MP3 encoding uses Jump3r 1.0.5, the Java port of LAME by the L.A.M.E. project, Ken Händel, Vadym Vikulin and contributors, distributed under the GNU LGPL version 2.1 or later.
+Source code: https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/jump3r-1.0.5-sources.jar
+License: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
 The GPL license follows in full.
 
                      GNU GENERAL PUBLIC LICENSE

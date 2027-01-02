@@ -12,7 +12,7 @@ import java.io.File
 import java.security.MessageDigest
 
 internal fun downloadFileKey(id: String): String = MessageDigest.getInstance("SHA-256")
-    .digest(id.toByteArray()).joinToString("") { "%02x".format(it) }
+    .digest(id.toByteArray()).toHexString()
 
 internal fun writeDownloadJson(file: File, value: JSONObject) {
     check(file.parentFile?.mkdirs() == true || file.parentFile?.isDirectory == true)
@@ -27,15 +27,16 @@ internal fun writeDownloadJson(file: File, value: JSONObject) {
 internal fun readDownloadJson(file: File, maxBytes: Long = 131_072): JSONObject? = runCatching {
     require(maxBytes in 1 until Int.MAX_VALUE.toLong())
     AtomicFile(file).openRead().use { input ->
-        require(input.channel.size() in 1..maxBytes)
-        val bytes = ByteArray(maxBytes.toInt() + 1)
+        val size = input.channel.size()
+        require(size in 1..maxBytes)
+        val bytes = ByteArray(size.toInt())
         var length = 0
         while (length < bytes.size) {
             val count = input.read(bytes, length, bytes.size - length)
             if (count < 0) break
             length += count
         }
-        require(length.toLong() in 1..maxBytes)
+        require(length == bytes.size && input.read() == -1)
         JSONObject(String(bytes, 0, length, Charsets.UTF_8))
     }
 }.getOrNull()
@@ -115,7 +116,6 @@ internal class DownloadCompanionStore(private val directory: File) {
     }
 
     @Synchronized fun playbackSelection(id: String, manual: CanvasSelection?, automaticEnabled: Boolean = true): CanvasSelection? {
-        if (manual == null && !automaticEnabled) return null
         val json = readDownloadJson(File(folder(id), "canvas.json"), 4096) ?: return manual
         if (json.optString("selection") != selectionIdentity(manual)) return manual
         val name = json.optString("file").takeIf { it in setOf("canvas.mp4", "canvas.webm") } ?: return manual

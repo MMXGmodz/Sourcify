@@ -46,6 +46,10 @@ import com.metrolist.music.utils.ArtistNameAliases
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import com.metrolist.music.utils.dataStore
+import com.metrolist.music.constants.OpenRouterApiKey
+import com.metrolist.music.constants.DeeplApiKey
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
@@ -80,6 +84,13 @@ class BackupRestoreViewModel @Inject constructor(
 ) : ViewModel() {
     fun backup(context: Context, uri: Uri) {
         runCatching {
+            // Do not export the old plaintext fields, even if the device keystore was unavailable.
+            runBlocking(Dispatchers.IO) {
+                val prefs = context.dataStore.data.first()
+                if (prefs.contains(OpenRouterApiKey) || prefs.contains(DeeplApiKey)) {
+                    check(com.metrolist.music.lyrics.translationApiKeys.load(context))
+                }
+            }
             context.applicationContext.contentResolver.openOutputStream(uri)?.use {
                 it.buffered().zipOutputStream().use { outputStream ->
                     (context.filesDir / "datastore" / SETTINGS_FILENAME).inputStream().buffered()

@@ -61,6 +61,7 @@ import com.metrolist.music.ui.screens.settings.StorageSettings
 import com.metrolist.music.ui.screens.settings.ThemeScreen
 import com.metrolist.music.ui.screens.settings.UpdaterScreen
 import com.metrolist.music.ui.screens.settings.integrations.DiscordSettings
+import com.metrolist.music.ui.screens.settings.integrations.ApiKeysScreen
 import com.metrolist.music.ui.screens.settings.integrations.IntegrationScreen
 import com.metrolist.music.ui.screens.settings.integrations.LastFMSettings
 import com.metrolist.music.ui.screens.settings.integrations.ListenTogetherSettings
@@ -165,11 +166,15 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable(
-        route = "search/{query}",
+        route = com.metrolist.music.utils.SearchRoutes.ROUTE,
         arguments =
             listOf(
                 navArgument("query") {
                     type = NavType.StringType
+                },
+                navArgument("source") {
+                    type = NavType.StringType
+                    defaultValue = "ONLINE"
                 },
             ),
         enterTransition = {
@@ -223,8 +228,11 @@ fun NavGraphBuilder.navigationBuilder(
                     defaultValue = false
                 },
             ),
-    ) {
-        ArtistScreen(navController)
+    ) { entry ->
+        val id = entry.arguments?.getString("artistId")
+        if (com.metrolist.music.soundcloud.isSoundCloudArtistId(id)) {
+            com.metrolist.music.soundcloud.SoundCloudArtistScreen(requireNotNull(id), navController)
+        } else ArtistScreen(navController)
     }
 
     composable(
@@ -426,8 +434,19 @@ fun NavGraphBuilder.navigationBuilder(
         BackupAndRestore(navController)
     }
 
+    composable("settings/integrations/soundcloud") {
+        com.metrolist.music.soundcloud.SoundCloudIntegrationScreen(navController)
+    }
+    composable("settings/integrations/soundcloud/login") {
+        com.metrolist.music.soundcloud.SoundCloudLoginScreen(navController)
+    }
+
     composable("settings/integrations") {
         IntegrationScreen(navController)
+    }
+
+    composable("settings/integrations/api_keys") {
+        ApiKeysScreen(navController)
     }
 
     composable("settings/integrations/lossless/{provider}") { entry ->

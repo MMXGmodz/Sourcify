@@ -38,6 +38,9 @@ fun Player.getQueueWindows(): List<Timeline.Window> {
     if (timeline.isEmpty) {
         return emptyList()
     }
+    if (!shuffleModeEnabled) {
+        return List(timeline.windowCount) { timeline.getWindow(it, Timeline.Window()) }
+    }
     val queue = ArrayDeque<Timeline.Window>()
     val queueSize = timeline.windowCount
 
@@ -70,20 +73,14 @@ fun Player.getQueueWindows(): List<Timeline.Window> {
 }
 
 fun Player.getCurrentQueueIndex(): Int {
-    if (currentTimeline.isEmpty) {
-        return -1
-    }
+    val timeline = currentTimeline
+    if (timeline.isEmpty) return C.INDEX_UNSET
+    var item = currentMediaItemIndex
+    if (!shuffleModeEnabled || item == C.INDEX_UNSET) return item
     var index = 0
-    var currentMediaItemIndex = currentMediaItemIndex
-    while (currentMediaItemIndex != C.INDEX_UNSET) {
-        currentMediaItemIndex = currentTimeline.getPreviousWindowIndex(
-            currentMediaItemIndex,
-            REPEAT_MODE_OFF,
-            shuffleModeEnabled
-        )
-        if (currentMediaItemIndex != C.INDEX_UNSET) {
-            index++
-        }
+    while (item != C.INDEX_UNSET) {
+        item = timeline.getPreviousWindowIndex(item, REPEAT_MODE_OFF, true)
+        if (item != C.INDEX_UNSET) index++
     }
     return index
 }

@@ -209,6 +209,7 @@ import com.metrolist.music.utils.SyncUtils
 import com.metrolist.music.utils.ArtistNameAliases
 import com.metrolist.music.utils.Updater
 import com.metrolist.music.utils.UpdateNotifications
+import com.metrolist.music.utils.LocalPreferences
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.safeDataStoreEdit
 import com.metrolist.music.utils.get
@@ -285,6 +286,7 @@ class MainActivity : FragmentActivity() {
     private var playerConnectionSnapshot by mutableStateOf<PlayerConnection?>(null)
 
     private var isServiceBound = false
+    private var notificationPermissionRequested = false
 
     private val serviceConnection =
         object : ServiceConnection {
@@ -326,7 +328,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         // Request notification permission on Android 13+
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionRequested) {
+            notificationPermissionRequested = true
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1000)
             }
@@ -482,7 +485,11 @@ class MainActivity : FragmentActivity() {
             dataStore.data.collect { videoPipEnabled = it[com.metrolist.music.constants.MusicVideoPipEnabledKey] ?: true }
         }
         setContent {
-            CompositionLocalProvider(com.metrolist.music.ui.player.LocalMusicVideoPresentation provides videoPresentation) {
+            val preferences = dataStore.data.collectAsStateWithLifecycle(initialValue = null)
+            CompositionLocalProvider(
+                LocalPreferences provides preferences,
+                com.metrolist.music.ui.player.LocalMusicVideoPresentation provides videoPresentation,
+            ) {
                 Box(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (videoPresentation.inPip) 0f else 1f }
                         .then(if (videoPresentation.inPip || videoPresentation.fullscreen != null) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -522,8 +529,11 @@ class MainActivity : FragmentActivity() {
                 return@LaunchedEffect
             }
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                kotlinx.coroutines.delay(1_500)
                 val preferences = dataStore.data.first()
-                val (release, hasUpdate) = Updater.checkForUpdate().getOrNull() ?: (null to false)
+                val (release, hasUpdate) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    Updater.checkForUpdate().getOrNull() ?: (null to false)
+                }
                 val update = release?.takeIf {
                     hasUpdate && Updater.getDownloadUrlForCurrentVariant(it) != null
                 }?.let(::AvailableUpdate)
@@ -595,13 +605,19 @@ class MainActivity : FragmentActivity() {
             mutableStateOf(selectedThemeColor)
         }
 
+        val playingSongColor = remember { mutableStateOf<Pair<String, Color>?>(null) }
         val themeColorCache = remember { mutableMapOf<String, Color>() }
         val songEdits = remember { com.metrolist.music.utils.SongEditStore.get(this@MainActivity) }
 
         LaunchedEffect(playerConnection, enableDynamicTheme, selectedThemeColor) {
+            fun setSongColor(id: String?, color: Color?) {
+                themeColor = color ?: selectedThemeColor
+                playingSongColor.value = if (id != null && color != null) id to color else null
+            }
+
             val playerConnection = playerConnection
             if (playerConnection == null) {
-                themeColor = selectedThemeColor
+                setSongColor(null, null)
                 return@LaunchedEffect
             }
 
@@ -611,14 +627,14 @@ class MainActivity : FragmentActivity() {
             ) { song, _ -> song }.collectLatest { song ->
                     val selectedSongColor = song?.id?.let(songEdits::color)
                     if (selectedSongColor != null) {
-                        themeColor = Color(selectedSongColor)
+                        setSongColor(song?.id, Color(selectedSongColor))
                         return@collectLatest
                     }
                     if (song?.thumbnailUrl != null) {
                         val cached = themeColorCache[song.thumbnailUrl]
                         if (cached != null) {
                             withFrameNanos { }
-                            themeColor = cached
+                            setSongColor(song.id, cached)
                             return@collectLatest
                         }
                         withContext(Dispatchers.IO) {
@@ -641,17 +657,17 @@ class MainActivity : FragmentActivity() {
                                         androidx.palette.graphics.Palette.from(bitmap).maximumColorCount(8).resizeBitmapArea(100 * 100).generate(),
                                         selectedThemeColor.toArgb(),
                                     ).first()
-                                } ?: selectedThemeColor
-                                themeColorCache[song.thumbnailUrl] = extractedColor
+                                }
+                                if (extractedColor != null) themeColorCache[song.thumbnailUrl] = extractedColor
                                 withFrameNanos { }
-                                themeColor = extractedColor
+                                setSongColor(song.id, extractedColor)
                             } catch (e: Exception) {
                                 withFrameNanos { }
-                                themeColor = selectedThemeColor
+                                setSongColor(null, null)
                             }
                         }
                     } else {
-                        themeColor = selectedThemeColor
+                        setSongColor(null, null)
                     }
                 }
         }
@@ -728,7 +744,7 @@ class MainActivity : FragmentActivity() {
                 val accountImageUrl by homeViewModel.accountImageUrl.collectAsStateWithLifecycle()
                 val profileName by homeViewModel.accountName.collectAsStateWithLifecycle()
                 val profileCookie by rememberPreference(com.metrolist.music.constants.InnerTubeCookieKey, "")
-                val profileLoggedIn = "SAPISID" in com.metrolist.innertube.utils.parseCookieString(profileCookie)
+                val profileLoggedIn = remember(profileCookie) { "SAPISID" in com.metrolist.innertube.utils.parseCookieString(profileCookie) }
                 val profileDrawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val (previousTab, setPreviousTab) = rememberSaveable { mutableStateOf("home") }
@@ -1035,6 +1051,7 @@ class MainActivity : FragmentActivity() {
 
                 CompositionLocalProvider(
                     com.metrolist.music.ui.theme.LocalSongColor provides backdropColor,
+                    com.metrolist.music.ui.theme.LocalPlayingSongColor provides playingSongColor,
                     LocalDatabase provides database,
                     LocalNavController provides navController,
                     LocalContentColor provides if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface),
@@ -1046,7 +1063,9 @@ class MainActivity : FragmentActivity() {
                     LocalListenTogetherManager provides listenTogetherManager,
                     LocalChangelogState provides showChangelog,
                     LocalArtistNameAliases provides artistNameAliases,
+                    com.metrolist.music.ui.menu.LocalMp3Export provides hiltViewModel<com.metrolist.music.viewmodels.Mp3ExportViewModel>(),
                 ) {
+                    com.metrolist.music.ui.menu.Mp3ExportHost()
                     if (showChangelog.value) {
                         ChangelogScreen(onDismiss = { showChangelog.value = false })
                     }

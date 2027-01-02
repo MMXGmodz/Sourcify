@@ -18,6 +18,7 @@ fun String.resize(
     height: Int? = null,
 ): String {
     if (width == null && height == null) return this
+    if (contains(".sndcdn.com/")) return com.metrolist.music.soundcloud.soundCloudArtwork(this) ?: this
 
     GOOGLEUSERCONTENT_SIZE_PATTERN
         .matchEntire(this)

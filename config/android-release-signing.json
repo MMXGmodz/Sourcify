@@ -1,8 +1,10 @@
 {
-  "certificate_sha256": "56035322af932a3e8cbe942e6afa9792a8e744396990b2e9bb23b51a062b7aad",
-  "key_alias": "androiddebugkey",
+  "certificate_sha256": "c455771a4d009387aabdd5b62580cee5641f2a49ea269b486dac89d068574891",
+  "key_alias": "sourcify",
   "github_secret": "SOURCIFY_SIGNING_KEYSTORE_B64",
-  "created": "2026-11-12",
-  "migration": "Replaces the previous signer. Installations signed before this migration require a one-time reinstall after backing up app data. Keep using this key for all subsequent updates.",
-  "private_key_storage": "GitHub Actions secret and owner-held private backup. Never commit the keystore or generate a replacement automatically."
+  "created": "2026-12-28",
+  "migration": "Android phone v13.8.27 stable uses a new signing key. Back up data before reinstalling from any earlier build, including the preview. TV retains its previous signer.",
+  "private_key_storage": "Keep the encrypted PKCS12 and its password outside the repository. Configure both Actions secrets for automated releases. Never commit or automatically replace the key.",
+  "tv_certificate_sha256": "56035322af932a3e8cbe942e6afa9792a8e744396990b2e9bb23b51a062b7aad",
+  "github_password_secret": "SOURCIFY_SIGNING_PASSWORD"
 }

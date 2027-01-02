@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CanvasNetworkPolicyTest {
+    @Test fun disablingWifiOnlyAllowsMobileAndEnablingItBlocksMobileAgain() {
+        val prefs = androidx.datastore.preferences.core.mutablePreferencesOf()
+        assertFalse(canvasNetworkProfile(prefs, false, true).remoteAllowed)
+        prefs[com.metrolist.music.constants.CanvasWifiOnlyKey] = false
+        assertTrue(canvasNetworkProfile(prefs, false, true).remoteAllowed)
+        assertTrue(canvasNetworkProfile(prefs, true, false).remoteAllowed)
+        prefs[com.metrolist.music.constants.CanvasWifiOnlyKey] = true
+        assertFalse(canvasNetworkProfile(prefs, false, true).remoteAllowed)
+        assertTrue(canvasNetworkProfile(prefs, true, false).remoteAllowed)
+    }
+
     @Test fun defaultProfileRaisesWifiQualityAndKeepsMobileAndWifiOnlyLimits() {
         val prefs = androidx.datastore.preferences.core.mutablePreferencesOf()
         assertEquals(CanvasNetworkProfile(true, 1080), canvasNetworkProfile(prefs, true, false))

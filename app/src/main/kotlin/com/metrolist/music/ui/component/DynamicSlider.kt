@@ -15,6 +15,14 @@ import kotlin.math.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun DynamicSlider(state: SliderState, amplitude: () -> Float, onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier,
+    color: Color = com.metrolist.music.ui.theme.LocalSongColor.current) {
+    DynamicSlider(state, amplitude(), onValueChange, onValueChangeFinished, enabled, modifier, color)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun DynamicSlider(state: SliderState, amplitude: Float, onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier,
     color: Color = com.metrolist.music.ui.theme.LocalSongColor.current) {

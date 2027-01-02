@@ -124,11 +124,16 @@ fun CanvasVideoBackground(
                 }
             }
         }
-        val observer = LifecycleEventObserver { _, _ ->
+        val observer = LifecycleEventObserver { _, event ->
+            // stop() frees the decoder off the main thread and keeps the position for prepare().
+            when (event) {
+                Lifecycle.Event.ON_START -> player.prepare()
+                Lifecycle.Event.ON_STOP -> player.stop()
+                else -> Unit
+            }
             player.playWhenReady = playing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
         player.addListener(listener)
-        lifecycle.addObserver(observer)
         player.setMediaItem(MediaItem.Builder()
             .setUri(source.uri)
             .setMimeType(source.stream?.videoMimeType)
@@ -139,6 +144,7 @@ fun CanvasVideoBackground(
             .build())
         player.prepare()
         player.playWhenReady = playing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
             player.removeListener(listener)

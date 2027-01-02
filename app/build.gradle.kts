@@ -36,6 +36,9 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { test ->
+            if (System.getenv("GITHUB_ACTIONS") == "true") {
+                test.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+            }
             test.jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED")
         }
     }
@@ -47,8 +50,8 @@ android {
         minSdk = 26
         targetSdk = 36
         buildConfigField("Boolean", "TV_INTERFACE", "false")
-        versionCode = 195
-        versionName = "13.8.27"
+        versionCode = 198
+        versionName = "13.8.30"
         val baseVersionName = requireNotNull(versionName)
         buildConfigField("String", "BASE_VERSION_NAME", "\"$baseVersionName\"")
         buildCommit?.let { versionName = "$baseVersionName+$it" }
@@ -295,6 +298,9 @@ dependencies {
     implementation(libs.shimmer)
 
     implementation(libs.media3)
+    implementation("androidx.media3:media3-exoplayer-hls:${libs.versions.media3.get()}")
+    implementation("androidx.media3:media3-muxer:${libs.versions.media3.get()}")
+    implementation("de.sciss:jump3r:1.0.5")
     implementation(libs.media3.session)
     implementation(libs.media3.okhttp)
 

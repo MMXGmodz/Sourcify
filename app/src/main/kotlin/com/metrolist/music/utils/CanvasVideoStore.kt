@@ -149,6 +149,5 @@ fun rememberPlaybackCanvasSelection(songId: String?, automaticEnabled: Boolean =
             Triple(songId, manual, songId?.let { store.playbackSelection(it, manual, automaticEnabled) })
         }
     }
-    if (manual == null && !automaticEnabled) return null
     return value?.takeIf { it.first == songId && it.second == manual }?.third ?: manual
 }

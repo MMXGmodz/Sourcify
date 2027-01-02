@@ -76,6 +76,7 @@ fun LocalSearchScreen(
     isFromCache: Boolean = false,
     pureBlack: Boolean,
     viewModel: LocalSearchViewModel = hiltViewModel(),
+    filesOnly: Boolean = false,
 ) {
     val navController = LocalNavController.current
     val queueSearchedSongsStr = stringResource(R.string.queue_searched_songs)
@@ -87,7 +88,11 @@ fun LocalSearchScreen(
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
 
     val searchFilter by viewModel.filter.collectAsStateWithLifecycle()
-    val result by viewModel.result.collectAsStateWithLifecycle()
+    val result by if (filesOnly) {
+        viewModel.fileResults.collectAsStateWithLifecycle()
+    } else {
+        viewModel.result.collectAsStateWithLifecycle()
+    }
 
     val lazyListState = rememberLazyListState()
 
@@ -121,7 +126,7 @@ fun LocalSearchScreen(
                     }
                 },
     ) {
-        ChipsRow(
+        if (!filesOnly) ChipsRow(
             chips =
                 listOf(
                     LocalFilter.ALL to stringResource(R.string.filter_all),
@@ -142,6 +147,7 @@ fun LocalSearchScreen(
                     .only(WindowInsetsSides.Bottom)
                     .asPaddingValues(),
         ) {
+            if (filesOnly && result.query != query) return@LazyColumn
             result.map.forEach { (filter, items) ->
                 if (result.filter == LocalFilter.ALL) {
                     item(key = filter) {

@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -121,6 +122,8 @@ import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.db.entities.Song
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.models.MediaMetadata
+import com.metrolist.music.models.toMediaMetadata
+import com.metrolist.music.utils.rememberSongEdits
 import com.metrolist.music.playback.queues.LocalAlbumRadio
 import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.joinByBullet
@@ -515,17 +518,19 @@ fun SongListItem(
     val artistNameAliases = LocalArtistNameAliases.current
     val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
 
+    val edits = rememberSongEdits(song.id, song) { it.toMediaMetadata() }
     val content: @Composable () -> Unit = {
          ListItem(
-             title = rememberTranslatedSongTitle(song.song.title),
+             title = rememberTranslatedSongTitle(edits?.title ?: song.song.title),
              subtitle = {
                   badges()
                   if (subtitleOverride == null) {
                       Text(
                            text = joinByBullet(
-                               song.orderedArtists.joinToArtistString(" ${stringResource(R.string.and)} ") {
-                                   ArtistNameAliases.resolve(artistNameAliases, it.id, it.name)
-                               },
+                               edits?.artists?.joinToString { it.name }
+                                   ?: song.orderedArtists.joinToArtistString(" ${stringResource(R.string.and)} ") {
+                                       ArtistNameAliases.resolve(artistNameAliases, it.id, it.name)
+                                   },
                               makeTimeString(song.song.duration * 1000L)
                           ),
                           style = MaterialTheme.typography.bodySmall,
@@ -546,7 +551,7 @@ fun SongListItem(
              thumbnailContent = {
                  ItemThumbnail(
                      thumbnailUrl =
-                         song.song.thumbnailUrl?.let { thumbnailUrl ->
+                         (edits?.thumbnailUrl ?: song.song.thumbnailUrl)?.let { thumbnailUrl ->
                              if (song.isDownloaded) thumbnailUrl else thumbnailUrl.resize(200, 200)
                          },
                      albumIndex = albumIndex,
@@ -1150,6 +1155,7 @@ fun YouTubeListItem(
     isActive: Boolean = false,
     isPlaying: Boolean = false,
     isSwipeable: Boolean = true,
+    fallbackArtwork: String? = null,
     trailingContent: @Composable RowScope.() -> Unit = {},
     badges: @Composable RowScope.() -> Unit = {
         val database = LocalDatabase.current
@@ -1178,6 +1184,7 @@ fun YouTubeListItem(
     val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
     val artistNameAliases = LocalArtistNameAliases.current
     val artistSeparator = " ${stringResource(R.string.and)} "
+    val edits = if (item is SongItem) rememberSongEdits(item.id, item) { it.toMediaMetadata() } else null
 
     val content: @Composable () -> Unit = {
         ListItem(
@@ -1185,14 +1192,14 @@ fun YouTubeListItem(
                 if (item is ArtistItem) {
                     ArtistNameAliases.resolve(artistNameAliases, item.id, item.title)
                 } else if (item is SongItem) {
-                    rememberTranslatedSongTitle(item.title)
+                    rememberTranslatedSongTitle(edits?.title ?: item.title)
                 } else {
                     item.title
                 },
             subtitle = when (item) {
                 is SongItem ->
                     joinByBullet(
-                        item.artists.joinToArtistString(artistSeparator) {
+                        edits?.artists?.joinToString { it.name } ?: item.artists.joinToArtistString(artistSeparator) {
                             ArtistNameAliases.resolve(artistNameAliases, it.id, it.name)
                         },
                         makeTimeString(item.duration?.times(1000L)),
@@ -1228,7 +1235,8 @@ fun YouTubeListItem(
             badges = badges,
             thumbnailContent = {
                 ItemThumbnail(
-                    thumbnailUrl = item.thumbnail,
+                    thumbnailUrl = edits?.thumbnailUrl ?: item.thumbnail,
+                    fallbackArtwork = fallbackArtwork,
                     albumIndex = albumIndex,
                     isSelected = isSelected,
                     isActive = isActive,
@@ -1501,7 +1509,8 @@ fun ItemThumbnail(
     modifier: Modifier = Modifier,
     albumIndex: Int? = null,
     isSelected: Boolean = false,
-    thumbnailRatio: Float = 1f
+    thumbnailRatio: Float = 1f,
+    fallbackArtwork: String? = null
 ) {
     val cropAlbumArt by rememberPreference(CropAlbumArtKey, false)
     
@@ -1513,17 +1522,25 @@ fun ItemThumbnail(
             .clip(shape)
     ) {
         if (albumIndex == null) {
+            var failed by androidx.compose.runtime.remember(thumbnailUrl, fallbackArtwork) {
+                androidx.compose.runtime.mutableStateOf(false)
+            }
+            val image = if (failed || thumbnailUrl.isNullOrBlank()) fallbackArtwork else thumbnailUrl
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
-                    .data(thumbnailUrl?.resize(544, 544))
+                    .data(image?.resize(544, 544))
                     .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
                     .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                     .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                     .build(),
+                onError = { if (fallbackArtwork != null && image != fallbackArtwork) failed = true },
+                placeholder = if (fallbackArtwork != null) painterResource(R.drawable.music_note) else null,
+                error = painterResource(R.drawable.music_note),
+                fallback = painterResource(R.drawable.music_note),
                 contentDescription = null,
                 contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .clip(shape)
             )
         }
@@ -1600,6 +1617,8 @@ fun LocalThumbnail(
                 .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                 .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                 .build(),
+            error = painterResource(R.drawable.music_note),
+            fallback = painterResource(R.drawable.music_note),
             contentDescription = null,
             contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
             modifier = Modifier.fillMaxSize()

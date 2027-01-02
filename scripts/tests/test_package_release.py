@@ -17,6 +17,11 @@ class ReleasePackagingTest(unittest.TestCase):
         release.validate_tag('v13.7.1-preview.1', '13.7.1')
         release.validate_tag('v13.7.1', '13.7.1')
 
+    def test_only_final_phone_tags_select_the_stable_artifact(self):
+        self.assertTrue(release.stable_android('v13.8.27'))
+        self.assertFalse(release.stable_android('v13.8.27-preview.2'))
+        self.assertFalse(release.stable_android('android-tv-v13.8.27', tv=True))
+
     def test_tv_tags_cannot_be_confused_with_phone_releases(self):
         release.validate_tag('android-tv-v13.7.1-preview.1', '13.7.1', tv=True)
         with self.assertRaises(ValueError):

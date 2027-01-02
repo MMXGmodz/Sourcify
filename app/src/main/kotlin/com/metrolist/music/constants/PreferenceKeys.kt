@@ -508,15 +508,13 @@ val SleepTimerCustomDaysKey = stringPreferencesKey("sleepTimerCustomDays")
 val SleepTimerDayTimesKey = stringPreferencesKey("sleepTimerDayTimes")
 
 enum class SearchSource {
-    LOCAL,
-    ONLINE,
-    ;
+    ONLINE, MUSIC, SOUNDCLOUD, VIDEO, LOCAL, FILES;
 
-    fun toggle() =
-        when (this) {
-            LOCAL -> ONLINE
-            ONLINE -> LOCAL
-        }
+    val isLibrary get() = this == LOCAL || this == FILES
+    val includesSoundCloud get() = this == ONLINE || this == SOUNDCLOUD
+    val includesYouTube get() = this == ONLINE || this == MUSIC || this == VIDEO
+
+    fun available(hideVideoSongs: Boolean) = if (hideVideoSongs && this == VIDEO) ONLINE else this
 }
 
 val VisitorDataKey = stringPreferencesKey("visitorData")

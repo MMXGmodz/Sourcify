@@ -658,10 +658,12 @@ private fun CachePlaylistHeader(
 
 @Composable
 fun CachePlaylistScreen(navController: NavController, viewModel: CachePlaylistViewModel = hiltViewModel()) {
-    val accent = com.metrolist.music.utils.rememberPlaylistColor("auto:cache")
-    val songs by viewModel.cachedSongs.collectAsStateWithLifecycle()
-    com.metrolist.music.ui.component.ArtworkPage(songs.firstOrNull()?.song?.thumbnailUrl,
-        colorOverride = accent?.let { androidx.compose.ui.graphics.Color(it) }) {
+    PlaylistArtworkPage(
+        playlistId = "auto:cache",
+        songs = viewModel.cachedSongs,
+        id = { it.id },
+        thumbnail = { it.thumbnailUrl },
+    ) {
         CachePlaylistScreenContent(navController, viewModel)
     }
 }

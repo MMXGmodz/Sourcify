@@ -93,6 +93,9 @@ internal class DownloadStorage(private val context: Context, private val directo
         if (remaining <= 0) activeReads.remove(id) else activeReads[id] = remaining
     }
     @Synchronized fun hasActiveReads(id: String): Boolean = (activeReads[id] ?: 0) > 0
+    @Synchronized fun whenNoActiveReads(id: String, action: () -> Unit) {
+        if (!hasActiveReads(id)) action()
+    }
 
     fun isReadable(id: String): Boolean {
         val file = record(id) ?: return false
@@ -104,7 +107,12 @@ internal class DownloadStorage(private val context: Context, private val directo
         recoverStagedDocument(id)
         val folder = targetFolder(id) ?: return@withContext false
         val parent = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
-        val extension = if (mime.contains("webm")) "webm" else if (mime.contains("ogg")) "ogg" else "m4a"
+        val extension = when (mime.substringBefore(';')) {
+            "audio/mpeg" -> "mp3"
+            "audio/ogg", "audio/opus" -> "ogg"
+            "audio/webm", "video/webm" -> "webm"
+            else -> "m4a"
+        }
         val name = title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").take(70).ifBlank { "Song" }
         val document = DocumentsContract.createDocument(context.contentResolver, parent, mime,
             "Sourcify-$name-${downloadFileKey(id).take(8)}.$extension") ?: return@withContext false

@@ -8,6 +8,14 @@ import org.junit.Test
 
 class DownloadUtilTest {
     @Test
+    fun quickForegroundChangesDoNotRepeatWholeLibraryRepairs() {
+        val schedule = DownloadRepairSchedule(100L)
+        repeat(100) { assertFalse(schedule.fullScanDue(100L + it * 1000L)) }
+        assertTrue(schedule.fullScanDue(100L + 15 * 60_000L))
+        assertFalse(schedule.fullScanDue(101L + 15 * 60_000L))
+    }
+
+    @Test
     fun `completed downloads are not prepared again`() {
         assertFalse(shouldPrepareDownload(Download.STATE_COMPLETED))
         assertTrue(shouldPrepareDownload(Download.STATE_FAILED))

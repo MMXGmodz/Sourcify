@@ -119,6 +119,10 @@ fun PlayerMenu(
     var sharing by remember(mediaMetadata.id) { mutableStateOf(false) }
     if (information) com.metrolist.music.ui.player.PlayerContextCards(mediaMetadata, {}, informationOnly = true, onDismissInformation = { information = false })
     if (sharing) com.metrolist.music.ui.player.SongShareSheet(mediaMetadata, onDismiss = { sharing = false })
+    if (com.metrolist.music.soundcloud.isSoundCloudId(mediaMetadata.id)) {
+        com.metrolist.music.soundcloud.SoundCloudMenu(mediaMetadata, onDismiss)
+        return
+    }
     if (com.metrolist.music.utils.LocalAudioStore.isLocalId(mediaMetadata.id)) {
         LocalAudioMenu(mediaMetadata, onDismiss, { information = true }, onOpenQueue)
         return
@@ -321,6 +325,7 @@ fun PlayerMenu(
         item { PlayerSleepTimerAction() }
         item { SongCanvasAction(mediaMetadata.id) }
         item { DownloadExtrasAction(mediaMetadata.id) }
+        item { Mp3ExportAction(mediaMetadata, onDismiss) }
         item {
             Material3MenuGroup(items = listOf(Material3MenuItemData(
                 title = { Text(stringResource(R.string.share)) },

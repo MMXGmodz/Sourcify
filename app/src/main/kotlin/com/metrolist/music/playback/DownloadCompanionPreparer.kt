@@ -31,14 +31,37 @@ internal class DownloadCompanionPreparer(
     private val context: Context,
     private val database: MusicDatabase,
     private val cache: Cache,
+    private val storage: DownloadStorage = DownloadStorage.get(context),
+    private val soundCloudAudio: com.metrolist.music.soundcloud.SoundCloudAudioStore = com.metrolist.music.soundcloud.SoundCloudAudioStore.get(context),
     private val lookup: (String) -> Download?,
 ) {
     private val store = DownloadCompanionStore.get(context)
-    private val storage = DownloadStorage.get(context)
     private val lyrics by lazy { EntryPointAccessors.fromApplication(context.applicationContext, LyricsHelperEntryPoint::class.java).lyricsHelper() }
 
     suspend fun prepare(id: String, force: Boolean, wifiSync: Boolean = false) = withContext(Dispatchers.IO) {
         val download = lookup(id)?.takeIf { it.state == Download.STATE_COMPLETED } ?: return@withContext true
+        if (com.metrolist.music.soundcloud.isSoundCloudId(id)) {
+            val audio = soundCloudAudio
+            val cancellation = kotlinx.coroutines.currentCoroutineContext()
+            val owned = { cancellation.ensureActive(); check(lookup(id)?.state == Download.STATE_COMPLETED) }
+            val ready = audio.record(id)?.takeIf { audio.file(id) != null || storage.isReadable(id) }
+                ?: audio.prepare(id, owned) { file -> com.metrolist.music.soundcloud.remuxSoundCloudAudio(cache, id, file, owned) }
+            val song = database.getSongByIdBlocking(id) ?: return@withContext true
+            database.query {
+                upsert(com.metrolist.music.db.entities.FormatEntity(id, -1, ready.mime, ready.codecs.ifBlank { ready.sampleMime },
+                    (ready.size * 8 / song.song.duration.coerceAtLeast(1)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    ready.sampleRate.takeIf { it > 0 }, ready.size, null, playbackUrl = null))
+            }
+            if (storage.targetFolder(id) != null && !storage.isReadable(id)) {
+                val local = audio.file(id)
+                if (local != null) local.file.inputStream().use { input ->
+                    storage.export(id, song.title, ready.mime, input, ready.size) { lookup(id)?.state == Download.STATE_COMPLETED }
+                }
+            }
+            storage.whenNoActiveReads(id) { if (storage.isReadable(id)) audio.discardPrivateCopy(id) }
+            store.markAttempt(id, wifiSync)
+            return@withContext true
+        }
         val song = database.getSongByIdBlocking(id) ?: return@withContext true
         val metadata = song.toMediaMetadata()
         runOptionalDownloadTasks({
@@ -58,7 +81,12 @@ internal class DownloadCompanionPreparer(
                 }
             }
         })
-        if (!hasDownloadInternet(context) || (!force && System.currentTimeMillis() - store.lastAttempt(id, wifiSync) < 86_400_000)) return@withContext true
+        val selectedCanvas = CanvasVideoStore(context).selection(id)
+        val needsCanvas = context.dataStore.get(CanvasEnabledKey, true) && CanvasVideoStore(context).isEnabled(id) &&
+            (selectedCanvas != null || context.dataStore.get(AutomaticCanvasKey, true)) &&
+            store.playbackSelection(id, selectedCanvas)?.uri?.scheme !in setOf("file", "content")
+        val retryAfter = if (needsCanvas) 15 * 60_000L else 86_400_000L
+        if (!force && System.currentTimeMillis() - store.lastAttempt(id, wifiSync) < retryAfter) return@withContext true
         val policy = DownloadNetworkPolicy.get(context)
         val allowed = if (wifiSync) policy.offlineSyncAllowed else policy.allowed
         if (!(if (wifiSync) policy.maySyncOfflineData() else policy.mayDownload())) return@withContext false

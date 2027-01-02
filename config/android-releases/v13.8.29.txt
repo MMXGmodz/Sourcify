@@ -1,0 +1,9 @@
+Sourcify 13.8.29 für Android
+
+• Playlistfarben folgen auf Wunsch dem Song. Öffne in der Playlist das Drei-Punkte-Menü und wähle „Hauptfarbe der Playlist“ → „Automatisch vom Song“. Läuft kein Titel aus der Liste, dient der erste Song als Vorlage. Deine bisherige Farbe bleibt erhalten, bis du die Auswahl änderst.
+• In der Suchleiste kannst du nach YouTube Music, SoundCloud, Videos, deiner Bibliothek oder lokalen Dateien filtern.
+• SoundCloud-Kommentare erscheinen passend zur Songposition mit einer neuen Animation. Längere Kommentare bleiben länger lesbar.
+• Unter „Integrationen“ → „Schlüssel verwalten“ findest du die API-Schlüssel für zehn Übersetzungsanbieter und die Spotify-Client-ID. Übersetzungsschlüssel werden getrennt und verschlüsselt auf dem Gerät gespeichert. Sie sind in neuen Backups nicht enthalten. Falls ein alter Schlüssel nicht eindeutig zugeordnet werden kann, wähle dort den passenden Anbieter.
+
+Installation
+Lade Sourcify.apk herunter und installiere sie direkt über der offiziellen 13.8.27 oder 13.8.28 oder der gleich signierten Testversion. Deine App-Daten bleiben dabei erhalten. Bei älteren Versionen mit anderem Signierschlüssel sichere vor einer Neuinstallation deine Daten und Downloads.

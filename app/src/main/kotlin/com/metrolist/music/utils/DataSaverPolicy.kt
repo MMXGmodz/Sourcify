@@ -53,13 +53,15 @@ internal class DataSaverPolicy private constructor(context: Context) {
         awaitClose { manager.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, currentConnection())
 
+    private val initialPreferences = runBlocking(Dispatchers.IO) { context.dataStore.data.first() }
+    private val wifiOnly = context.dataStore.data.map { it[CanvasWifiOnlyKey] != false }
+        .distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, initialPreferences[CanvasWifiOnlyKey] != false)
+
     val audioQuality = combine(context.dataStore.data, connection) { prefs, network ->
         streamingAudioQuality(prefs, network.mobileQuality)
-    }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, runBlocking(Dispatchers.IO) {
-        streamingAudioQuality(context.dataStore.data.first(), currentConnection().mobileQuality)
-    })
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, streamingAudioQuality(initialPreferences, currentConnection().mobileQuality))
 
-    fun mayStreamVideo(): Boolean = currentConnection().unmeteredLan
+    fun mayStreamVideo(): Boolean = remoteVideoAllowed(wifiOnly.value, currentConnection().unmeteredLan)
     fun guardVideo(factory: androidx.media3.datasource.DataSource.Factory) = guardedDownloadSource(factory, ::mayStreamVideo)
 
     companion object {

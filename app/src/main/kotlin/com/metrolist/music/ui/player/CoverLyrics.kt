@@ -13,18 +13,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
-import com.metrolist.music.lyrics.LyricsUtils
-import com.metrolist.music.lyrics.lyricsTextLooksSynced
-import com.metrolist.music.models.MediaMetadata
 
-internal fun coverLyricsText(raw: String?, position: Long, offset: Long): String? {
-    if (!lyricsTextLooksSynced(raw)) return null
-    val entries = LyricsUtils.parseLyrics(raw!!)
-    return entries.getOrNull(activeLyricsLine(entries.map { it.time }, position + offset))?.text?.takeIf(String::isNotBlank)
-}
+internal fun coverLyricsText(raw: String?, position: Long, offset: Long): String? =
+    PlayerLyrics(raw).cover(position + offset)
 
 @Composable
 internal fun CoverLyricsFrame(enabled: Boolean, modifier: Modifier = Modifier, lyrics: @Composable () -> Unit, artwork: @Composable () -> Unit) {
@@ -38,16 +30,15 @@ internal fun CoverLyricsFrame(enabled: Boolean, modifier: Modifier = Modifier, l
 }
 
 @Composable
-internal fun CoverLyricsDisplay(song: MediaMetadata, position: Long, textColor: Color = Color.White) {
-    if (!rememberSongLyricsVisible(song.id)) return
-    val connection = LocalPlayerConnection.current ?: return
-    val lyrics by connection.currentLyrics.collectAsStateWithLifecycle()
-    val currentSong by connection.currentSong.collectAsStateWithLifecycle(initialValue = null)
-    val raw = lyrics?.takeIf { it.id == song.id }?.lyrics
-    val offset = currentSong?.takeIf { it.song.id == song.id }?.song?.lyricsOffset ?: 0
-    val text = remember(raw, position, offset) { coverLyricsText(raw, position, offset.toLong()) }
-        ?: if (raw.isNullOrBlank() || raw == com.metrolist.music.db.entities.LyricsEntity.LYRICS_NOT_FOUND) stringResource(R.string.lyrics_not_found)
-        else if (!lyricsTextLooksSynced(raw)) stringResource(R.string.lyrics_unsynced) else ""
+internal fun CoverLyricsDisplay(timeline: PlayerLyrics, position: () -> Long, offset: Int, textColor: Color = Color.White) {
+    val line by remember(timeline, position, offset) {
+        derivedStateOf(structuralEqualityPolicy()) { timeline.cover(position() + offset) }
+    }
+    val text = line ?: when {
+        timeline.entries.isEmpty() -> stringResource(R.string.lyrics_not_found)
+        !timeline.synced -> stringResource(R.string.lyrics_unsynced)
+        else -> ""
+    }
     CoverLyricsText(text, textColor)
 }
 

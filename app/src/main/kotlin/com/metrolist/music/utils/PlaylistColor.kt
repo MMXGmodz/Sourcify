@@ -13,15 +13,24 @@ internal fun playlistColorKey(playlistId: String) = stringPreferencesKey("playli
     "LP_UPLOADED" -> "auto:uploaded"
     else -> playlistId.removePrefix("VL")
 })
+private const val FROM_SONG = "song"
+
+internal data class PlaylistColorChoice(val custom: Int? = null, val fromSong: Boolean = false)
+
 internal fun readPlaylistColor(value: String?): Int? = value?.toIntOrNull()?.or(0xFF000000.toInt())
 
 @Composable
-internal fun rememberPlaylistColor(playlistId: String): Int? = key(playlistId) {
-    readPlaylistColor(rememberPreference(playlistColorKey(playlistId), "").value)
+internal fun rememberPlaylistColor(playlistId: String): PlaylistColorChoice = key(playlistId) {
+    val value = rememberPreference(playlistColorKey(playlistId), "").value
+    PlaylistColorChoice(readPlaylistColor(value), value == FROM_SONG)
 }
 
-internal suspend fun setPlaylistColor(context: Context, playlistId: String, color: Int?): Boolean =
+internal suspend fun setPlaylistColor(context: Context, playlistId: String, color: Int?, fromSong: Boolean = false): Boolean =
     context.safeDataStoreEdit { prefs ->
-        if (color == null) prefs.remove(playlistColorKey(playlistId))
-        else prefs[playlistColorKey(playlistId)] = (color or 0xFF000000.toInt()).toString()
+        val key = playlistColorKey(playlistId)
+        when {
+            fromSong -> prefs[key] = FROM_SONG
+            color != null -> prefs[key] = (color or 0xFF000000.toInt()).toString()
+            else -> prefs.remove(key)
+        }
     }

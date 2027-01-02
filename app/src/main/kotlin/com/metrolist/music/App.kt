@@ -108,6 +108,7 @@ class App :
             // Apply settings, including proxy configuration, before building extraction transport.
             initializeSettings()
             settingsReady.complete(Unit)
+            launch(Dispatchers.IO) { com.metrolist.music.lyrics.translationApiKeys.load(this@App) }
             launch(Dispatchers.IO) {
                 dataStore.data.map { it[AutoOfflineDataWifiKey] == true }.distinctUntilChanged().collect { enabled ->
                     com.metrolist.music.playback.OfflineDataSyncScheduler.configure(this@App, enabled)
@@ -319,6 +320,7 @@ class App :
             .apply {
                 components {
                     add(DownloadArtworkInterceptor(DownloadArtworkStore.getInstance(filesDir)))
+                    add(com.metrolist.music.soundcloud.SoundCloudArtworkInterceptor())
                 }
                 crossfade(true)
                 allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)

@@ -164,7 +164,6 @@ object LyricsTranslationHelper {
         scope: CoroutineScope,
         context: Context,
         provider: String = "OpenRouter",
-        deeplApiKey: String = "",
         deeplFormality: String = "default",
         useStreaming: Boolean = true,
         songId: String = "",
@@ -178,19 +177,18 @@ object LyricsTranslationHelper {
         val requestGeneration = generation.get()
         translationJob = scope.launch(Dispatchers.Main.immediate) {
             try {
-                val effectiveApiKey = if (provider == "DeepL") deeplApiKey else apiKey
-                require(effectiveApiKey.isNotBlank()) { context.getString(com.metrolist.music.R.string.ai_error_api_key_required) }
+                require(apiKey.isNotBlank()) { context.getString(com.metrolist.music.R.string.ai_error_api_key_required) }
                 require(targetLanguage.isNotBlank()) { context.getString(com.metrolist.music.R.string.ai_error_language_required) }
                 val entries = lyrics.filter { it.text.isNotBlank() }
                 require(entries.isNotEmpty()) { context.getString(com.metrolist.music.R.string.ai_error_no_lyrics) }
                 val text = entries.joinToString("\n") { it.text }
-                val cacheKey = TranslationCacheKey(text, targetLanguage, mode, provider, baseUrl, model, systemPrompt, deeplFormality, translationCredentialFingerprint(effectiveApiKey))
+                val cacheKey = TranslationCacheKey(text, targetLanguage, mode, provider, baseUrl, model, systemPrompt, deeplFormality, translationCredentialFingerprint(apiKey))
                 val originalEntity = if (songId.isNotBlank()) database?.lyrics(songId)?.first() else null
                 val translatedLines = translationCache[cacheKey] ?: run {
                     val language = LanguageCodeToName[targetLanguage]
                         ?: Locale.forLanguageTag(targetLanguage).getDisplayLanguage(Locale.ENGLISH).ifBlank { targetLanguage }
                     val result = if (provider == "DeepL") {
-                        DeepLService.translate(text, targetLanguage, deeplApiKey, deeplFormality)
+                        DeepLService.translate(text, targetLanguage, apiKey, deeplFormality)
                     } else if (useStreaming && provider != "Custom") {
                         var completed: List<String>? = null
                         var failure: String? = null
@@ -240,7 +238,8 @@ object LyricsTranslationHelper {
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (isCompositionActive) {
-                    _status.value = TranslationStatus.Error(error.message ?: context.getString(com.metrolist.music.R.string.ai_error_translation_failed))
+                    val message = error.message ?: context.getString(com.metrolist.music.R.string.ai_error_translation_failed)
+                    _status.value = TranslationStatus.Error(if (apiKey.isBlank()) message else message.replace(apiKey, "••••"))
                 }
             }
         }

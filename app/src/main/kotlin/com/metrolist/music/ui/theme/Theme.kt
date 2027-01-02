@@ -7,6 +7,7 @@ package com.metrolist.music.ui.theme
 
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.ktx.animateColorScheme
 import com.materialkolor.rememberDynamicColorScheme
 import com.materialkolor.score.Score
 
@@ -48,6 +50,7 @@ fun MetrolistTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     pureBlack: Boolean = false,
     themeColor: Color = SourcifyThemeColor,
+    colorAnimation: FiniteAnimationSpec<Color>? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -110,7 +113,9 @@ fun MetrolistTheme(
 
     // Use standard MaterialTheme instead of MaterialExpressiveTheme
     MaterialTheme(
-        colorScheme = colorScheme,
+        // Blend the finished palettes so intermediate frames never regenerate a dynamic scheme.
+        colorScheme = if (colorAnimation == null) colorScheme else
+            animateColorScheme(colorScheme, animationSpec = { colorAnimation }),
         typography = SourcifyTypography,
         shapes = Shapes(
             extraSmall = RoundedCornerShape(6.dp),

@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -94,9 +95,7 @@ import com.metrolist.music.constants.MiniPlayerHeight
 import com.metrolist.music.constants.NavigationBarHeight
 import com.metrolist.music.constants.PauseSearchHistoryKey
 import com.metrolist.music.db.entities.SearchHistory
-import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.models.toMediaMetadata
-import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.playback.queues.YouTubeQueue
 import com.metrolist.music.ui.component.ChipsRow
 import com.metrolist.music.ui.component.EmptyPlaceholder
@@ -111,6 +110,9 @@ import com.metrolist.music.ui.menu.YouTubeArtistMenu
 import com.metrolist.music.ui.menu.YouTubePlaylistMenu
 import com.metrolist.music.ui.menu.YouTubeSongMenu
 import com.metrolist.music.utils.SearchRoutes
+import com.metrolist.music.constants.SearchSource
+import com.metrolist.music.constants.SearchSourceKey
+import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.OnlineSearchViewModel
 import kotlinx.coroutines.Dispatchers
@@ -168,21 +170,22 @@ fun OnlineSearchResult(
     }
 
     // Extract query from navigation arguments
-    val encodedQuery = navController.currentBackStackEntry?.arguments?.getString("query") ?: ""
-    val decodedQuery = remember(encodedQuery) { SearchRoutes.decodeQuery(encodedQuery) }
+    val decodedQuery = viewModel.query
+    var source by rememberSaveable { mutableStateOf(viewModel.source) }
+    var preference by rememberEnumPreference(SearchSourceKey, SearchSource.ONLINE)
 
-    var query by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+    var query by rememberSaveable(decodedQuery, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(decodedQuery, TextRange(decodedQuery.length)))
     }
 
     val onSearch: (String) -> Unit =
-        remember {
+        remember(source, pauseSearchHistory) {
             { searchQuery ->
                 if (searchQuery.isNotEmpty()) {
                     isSearchFocused = false
                     focusManager.clearFocus()
 
-                    navController.navigate(SearchRoutes.resultRoute(searchQuery)) {
+                    navController.navigate(SearchRoutes.resultRoute(searchQuery, source)) {
                         popUpTo(SearchRoutes.ROUTE) {
                             inclusive = true
                         }
@@ -199,29 +202,29 @@ fun OnlineSearchResult(
             }
         }
 
-    // Update query when decodedQuery changes
-    LaunchedEffect(decodedQuery) {
-        query = TextFieldValue(decodedQuery, TextRange(decodedQuery.length))
-    }
-
     // Clear video filter if hideVideoSongs setting is enabled and filter is set to FILTER_VIDEO
     LaunchedEffect(hideVideoSongs) {
-        if (hideVideoSongs && viewModel.filter.value == FILTER_VIDEO) {
+        if (hideVideoSongs && source == SearchSource.VIDEO) {
+            preference = SearchSource.ONLINE
+            navController.navigate(SearchRoutes.resultRoute(decodedQuery)) {
+                popUpTo(SearchRoutes.ROUTE) { inclusive = true }
+            }
+        } else if (hideVideoSongs && viewModel.filter.value == FILTER_VIDEO) {
             viewModel.filter.value = null
         }
     }
 
     val searchFilter by viewModel.filter.collectAsStateWithLifecycle()
-    val searchSummary = viewModel.summaryPage
+    val searchSummary = if (searchFilter == null) viewModel.summaryPage else null
     val itemsPage by remember(searchFilter) {
         derivedStateOf {
-            searchFilter?.value?.let {
-                viewModel.viewStateMap[it]
-            }
+            viewModel.filteredItemsPage(searchFilter)
         }
     }
+    val includesSoundCloud = source.includesSoundCloud && (searchFilter == null || searchFilter == FILTER_SONG || searchFilter == FILTER_ARTIST)
+    val youtubeFailed = source.includesYouTube && viewModel.failedYouTubeFilters[searchFilter?.value.orEmpty()] == true
 
-    LaunchedEffect(lazyListState) {
+    LaunchedEffect(lazyListState, searchFilter) {
         snapshotFlow {
             lazyListState.layoutInfo.visibleItemsInfo.any { it.key == "loading" }
         }.collect { shouldLoadMore ->
@@ -292,13 +295,20 @@ fun OnlineSearchResult(
                 },
             isPlaying = isPlaying,
             trailingContent = {
-                IconButton(
-                    onClick = longClick,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.more_vert),
-                        contentDescription = null,
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (item is SongItem || item is ArtistItem) Text(
+                        if ((com.metrolist.music.soundcloud.isSoundCloudId(item.id) || com.metrolist.music.soundcloud.isSoundCloudArtistId(item.id))) stringResource(R.string.sc_title) else stringResource(R.string.sc_youtube_music),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if ((com.metrolist.music.soundcloud.isSoundCloudId(item.id) || com.metrolist.music.soundcloud.isSoundCloudArtistId(item.id))) com.metrolist.music.soundcloud.SoundCloudOrange else com.metrolist.music.soundcloud.YouTubeMusicRed,
                     )
+                    IconButton(
+                        onClick = longClick,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.more_vert),
+                            contentDescription = null,
+                        )
+                    }
                 }
             },
             modifier =
@@ -311,17 +321,7 @@ fun OnlineSearchResult(
                                         playerConnection.togglePlayPause()
                                     } else {
                                         playerConnection.playQueue(
-                                            if (autoRadioQueue) {
-                                                YouTubeQueue(
-                                                    WatchEndpoint(videoId = item.id),
-                                                    item.toMediaMetadata(),
-                                                )
-                                            } else {
-                                                ListQueue(
-                                                    title = item.title,
-                                                    items = listOf(item.toMediaItem())
-                                                )
-                                            }
+                                            com.metrolist.music.soundcloud.searchSongQueue(item, autoRadioQueue)
                                         )
                                     }
                                 }
@@ -374,9 +374,12 @@ fun OnlineSearchResult(
             onValueChange = { newQuery ->
                 query = newQuery
             },
+            label = if (source == SearchSource.ONLINE) null else {
+                { Text(stringResource(source.label), maxLines = 1) }
+            },
             placeholder = {
                 Text(
-                    text = stringResource(R.string.search_yt_music),
+                    text = stringResource(if (source == SearchSource.ONLINE) R.string.sc_search_all else source.label),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -393,17 +396,27 @@ fun OnlineSearchResult(
                 }
             },
             trailingIcon = {
-                if (query.text.isNotEmpty()) {
-                    IconButton(
-                        onClick = {
+                Row {
+                    if (query.text.isNotEmpty()) {
+                        IconButton(onClick = {
                             query = TextFieldValue("")
-                        },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.close),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                            focusRequester.requestFocus()
+                        }) {
+                            Icon(painterResource(R.drawable.close), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    SearchSourceButton(source, hideVideoSongs) { selected ->
+                        preference = selected
+                        if (query.text.isNotBlank()) {
+                            focusManager.clearFocus()
+                            isSearchFocused = false
+                            navController.navigate(SearchRoutes.resultRoute(query.text, selected)) {
+                                popUpTo(SearchRoutes.ROUTE) { inclusive = true }
+                            }
+                        } else {
+                            source = selected
+                            focusRequester.requestFocus()
+                        }
                     }
                 }
             },
@@ -414,7 +427,7 @@ fun OnlineSearchResult(
             keyboardActions =
                 KeyboardActions(
                     onSearch = {
-                        onSearch(query.text)
+                        if (source.isLibrary) { isSearchFocused = false; focusManager.clearFocus() } else onSearch(query.text)
                     },
                 ),
             singleLine = true,
@@ -448,6 +461,12 @@ fun OnlineSearchResult(
                     },
         )
 
+        if (source.isLibrary) {
+            LocalSearchScreen(query.text, { focusManager.clearFocus() }, pureBlack = pureBlack,
+                filesOnly = source == SearchSource.FILES)
+            return@Column
+        }
+
         // Main content area below search bar
         Box(modifier = Modifier.weight(1f)) {
             Column(
@@ -475,7 +494,14 @@ fun OnlineSearchResult(
                         )
 
                 ChipsRow(
-                    chips = visibleChips,
+                    chips = visibleChips.filter { (category, _) ->
+                        when (source) {
+                            SearchSource.SOUNDCLOUD -> category == FILTER_SONG || category == FILTER_ARTIST
+                            SearchSource.MUSIC -> category != null && category != FILTER_VIDEO
+                            SearchSource.VIDEO -> category == FILTER_VIDEO
+                            else -> true
+                        }
+                    },
                     currentValue = searchFilter,
                     onValueUpdate = {
                         if (viewModel.filter.value != it) {
@@ -505,7 +531,7 @@ fun OnlineSearchResult(
                             )
                         }
 
-                        if (searchSummary?.summaries?.isEmpty() == true) {
+                        if (searchSummary?.summaries?.isEmpty() == true && !viewModel.soundCloudLoading && viewModel.soundCloudError == null) {
                             item {
                                 EmptyPlaceholder(
                                     icon = R.drawable.search,
@@ -530,7 +556,7 @@ fun OnlineSearchResult(
                             }
                         }
 
-                        if (itemsPage?.items?.isEmpty() == true) {
+                        if (itemsPage?.items?.isEmpty() == true && (!includesSoundCloud || !viewModel.soundCloudLoading && viewModel.soundCloudError == null)) {
                             item {
                                 EmptyPlaceholder(
                                     icon = R.drawable.search,
@@ -540,7 +566,35 @@ fun OnlineSearchResult(
                         }
                     }
 
-                    if (searchFilter == null && searchSummary == null || searchFilter != null && itemsPage == null) {
+                    if (youtubeFailed) item(key = "youtube_error") {
+                        Text(stringResource(R.string.sc_youtube_error), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+
+                    if (includesSoundCloud) {
+                        if (viewModel.soundCloudLoading) item(key = "soundcloud_loading") {
+                            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                        }
+                        viewModel.soundCloudError?.let { failure -> item(key = "soundcloud_error") {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(com.metrolist.music.soundcloud.soundCloudError(failure), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                androidx.compose.material3.TextButton(onClick = {
+                                    viewModel.searchSoundCloud(more = viewModel.hasMoreSoundCloud)
+                                }) { Text(stringResource(R.string.sc_retry)) }
+                                if (failure == com.metrolist.music.soundcloud.SoundCloudFailure.AUTH || failure == com.metrolist.music.soundcloud.SoundCloudFailure.VERIFY) {
+                                    androidx.compose.material3.TextButton(onClick = { navController.navigate("settings/integrations/soundcloud") }) {
+                                        Text(stringResource(R.string.sc_manage))
+                                    }
+                                }
+                            }
+                        } }
+                        if (viewModel.hasMoreSoundCloud && !viewModel.soundCloudLoading && viewModel.soundCloudError == null) item(key = "soundcloud_more") {
+                            androidx.compose.material3.TextButton(onClick = { viewModel.searchSoundCloud(more = true) }, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(if (searchFilter == FILTER_ARTIST) R.string.sc_more_artists else R.string.sc_more_results))
+                            }
+                        }
+                    }
+
+                    if (!youtubeFailed && (searchFilter == null && searchSummary == null || searchFilter != null && itemsPage == null)) {
                         item {
                             ShimmerHost {
                                 repeat(8) {
@@ -557,6 +611,7 @@ fun OnlineSearchResult(
             }
             if (isSearchFocused) {
                 OnlineSearchScreen(
+                    source = source,
                     query = query.text,
                     onQueryChange = { query = it },
                     onSearch = onSearch,

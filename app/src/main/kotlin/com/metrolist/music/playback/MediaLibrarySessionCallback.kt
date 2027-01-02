@@ -424,7 +424,7 @@ constructor(
         val builtInItems =
             if (request.offset < 2 && request.limit > 0) {
                 val likedSongCount = database.likedSongsCount().first()
-                val downloadedSongCount = downloadUtil.downloads.value.size
+                val downloadedSongCount = downloadUtil.loadedDownloads().size
                 listOf(
                     browsableMediaItem(
                         "${MusicService.PLAYLIST}/${PlaylistEntity.LIKED_PLAYLIST_ID}",
@@ -479,7 +479,7 @@ constructor(
                 database.likedSongsByCreateDateDesc(songRequest.limit, songRequest.offset)
 
             playlistId == PlaylistEntity.DOWNLOADED_PLAYLIST_ID -> {
-                val downloads = downloadUtil.downloads.value
+                val downloads = downloadUtil.loadedDownloads()
                 val completedSongIds = downloads.entries
                     .asSequence()
                     .filter { it.value.state == Download.STATE_COMPLETED }
@@ -693,7 +693,7 @@ constructor(
                     val songs = when (playlistId) {
                         PlaylistEntity.LIKED_PLAYLIST_ID -> database.likedSongs(SongSortType.CREATE_DATE, descending = true)
                         PlaylistEntity.DOWNLOADED_PLAYLIST_ID -> {
-                            val downloads = downloadUtil.downloads.value
+                            val downloads = downloadUtil.loadedDownloads()
                             database
                                 .allSongs()
                                 .flowOn(Dispatchers.IO)

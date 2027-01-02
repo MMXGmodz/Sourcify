@@ -42,12 +42,11 @@ fun rememberTranslatedSongTitle(original: String): String {
     if (!enabled || original.isBlank() || original.contains('\n') || original.contains('\r')) return original
     val target by rememberPreference(TranslateLanguageKey, "en")
     val provider by rememberPreference(AiProviderKey, "OpenRouter")
-    val apiKey by rememberPreference(OpenRouterApiKey, "")
-    val deeplKey by rememberPreference(DeeplApiKey, "")
-    val baseUrl by rememberPreference(OpenRouterBaseUrlKey, OpenRouterDefaultBaseUrl)
     val model by rememberPreference(OpenRouterModelKey, OpenRouterDefaultModel)
     val formality by rememberPreference(DeeplFormalityKey, "default")
-    val effectiveKey = if (provider == "DeepL") deeplKey else apiKey
+    val credentials = translationApiKeys.keys
+    val effectiveKey = credentials.key(provider)
+    val baseUrl = credentials.url(provider)
     if (effectiveKey.isBlank() || target.isBlank()) return original
     val key = TranslationCacheKey(original, target, "Literal", provider, baseUrl, model, formality = formality, credentialFingerprint = translationCredentialFingerprint(effectiveKey))
     var title by remember(key, effectiveKey) { mutableStateOf(original) }

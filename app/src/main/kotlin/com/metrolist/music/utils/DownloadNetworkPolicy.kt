@@ -42,12 +42,14 @@ internal class DownloadNetworkPolicy private constructor(private val context: Co
     private fun connection(): Connection {
         val caps = manager.getNetworkCapabilities(manager.activeNetwork)
         return Connection(caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
-            networkUsesMobileQuality(manager), caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
+            networkUsesMobileQuality(caps, manager.isActiveNetworkMetered), caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
     }
     private val initialPrefs = runBlocking(Dispatchers.IO) { context.dataStore.data.first() }
     @Volatile private var mobileAllowed = mobileDownloadsAllowed(initialPrefs)
     @Volatile private var backgroundAllowed = backgroundDownloadsAllowed(initialPrefs)
     @Volatile private var offlineSyncEnabled = initialPrefs[com.metrolist.music.constants.AutoOfflineDataWifiKey] == true
+    fun currentRules() = mobileAllowed to backgroundAllowed
+
     private val network = callbackFlow {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { trySend(connection()) }
@@ -62,11 +64,15 @@ internal class DownloadNetworkPolicy private constructor(private val context: Co
         mobileAllowed = mobileDownloadsAllowed(prefs)
         backgroundAllowed = backgroundDownloadsAllowed(prefs)
         downloadNetworkAllowed(mobileAllowed, backgroundAllowed, state.isAtLeast(Lifecycle.State.STARTED), network.validated, network.metered)
-    }.stateIn(scope, SharingStarted.Eagerly, mayDownload())
+    }.stateIn(scope, SharingStarted.Eagerly, network.value.let {
+        downloadNetworkAllowed(mobileAllowed, backgroundAllowed, lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED), it.validated, it.metered)
+    })
     val offlineSyncAllowed: StateFlow<Boolean> = combine(context.dataStore.data, network) { prefs, network ->
         offlineSyncEnabled = prefs[com.metrolist.music.constants.AutoOfflineDataWifiKey] == true
         offlineDataSyncAllowed(offlineSyncEnabled, network.validated, network.wifi, network.metered)
-    }.stateIn(scope, SharingStarted.Eagerly, maySyncOfflineData())
+    }.stateIn(scope, SharingStarted.Eagerly, network.value.let {
+        offlineDataSyncAllowed(offlineSyncEnabled, it.validated, it.wifi, it.metered)
+    })
 
     fun maySyncOfflineData(): Boolean {
         val network = connection()

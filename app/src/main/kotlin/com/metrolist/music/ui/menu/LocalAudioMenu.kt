@@ -42,6 +42,7 @@ internal fun LocalAudioMenu(metadata: MediaMetadata, onDismiss: () -> Unit, onIn
         PlayerSleepTimerAction()
         SongCanvasAction(metadata.id)
         VolumeSlider(value = volume, onValueChange = { connection.service.playerVolume.value = it }, modifier = Modifier.fillMaxWidth())
+        Mp3ExportAction(metadata, onDismiss)
         CoverLyricsAction(onDismiss)
         com.metrolist.music.ui.player.LyricsVisibilityAction(metadata.id, onDismiss)
         Material3MenuGroup(items = listOf(
