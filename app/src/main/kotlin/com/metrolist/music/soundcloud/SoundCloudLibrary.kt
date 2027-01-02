@@ -38,7 +38,7 @@ internal suspend fun repairSoundCloudHistory(context: android.content.Context, d
         if (!network.currentConnection().unmeteredLan) break
         try {
             val details = SoundCloudRepository.get(context).details(song.id)
-            saveSoundCloudMetadata(database, com.metrolist.music.utils.SongEditStore.apply(details.track.metadata()), details.track.artistArtwork)
+            saveSoundCloudMetadata(database, details.track.metadata(), details.track.artistArtwork)
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (_: SoundCloudException) { break }
     }

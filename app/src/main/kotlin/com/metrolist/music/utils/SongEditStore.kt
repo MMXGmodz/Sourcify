@@ -223,3 +223,14 @@ fun rememberSongEditColor(songId: String?): Int? {
     val revision by store.revision.collectAsState()
     return remember(store, songId, revision) { songId?.let(store::color) }
 }
+
+/** Apply per-song edits after artist aliases, just as the player does. */
+@Composable
+internal fun <T> rememberSongEdits(id: String, source: T, metadata: (T) -> MediaMetadata): MediaMetadata? {
+    val context = LocalContext.current
+    val store = remember(context) { SongEditStore.get(context) }
+    val revision by store.revision.collectAsState()
+    return remember(store, source, revision) {
+        if (store.hasEdits(id)) store.resolve(metadata(source)) else null
+    }
+}

@@ -125,15 +125,16 @@ internal fun SoundCloudIntegrationScreen(navController: NavController) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(tracks, key = { it.id }) { track ->
+                    val edits = com.metrolist.music.utils.rememberSongEdits(track.id, track) { it.metadata() }
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                         Row(Modifier.fillMaxWidth().clickable(enabled = connection != null) {
                             connection?.playQueue(ListQueue(title = context.getString(R.string.sc_title),
                                 items = tracks.map { it.metadata().toMediaItem() }, startIndex = tracks.indexOf(track)))
                         }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(track.artwork, null, Modifier.size(56.dp), contentScale = ContentScale.Crop)
+                            AsyncImage(edits?.thumbnailUrl ?: track.artwork, null, Modifier.size(56.dp), contentScale = ContentScale.Crop)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(edits?.title ?: track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(edits?.artists?.joinToString { it.name } ?: track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             IconButton(onClick = { menu.show { SoundCloudMenu(track.metadata(), menu::dismiss) } }) {
                                 Icon(painterResource(R.drawable.more_vert), stringResource(R.string.more_content))

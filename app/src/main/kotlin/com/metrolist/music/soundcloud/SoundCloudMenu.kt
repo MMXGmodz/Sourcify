@@ -30,6 +30,7 @@ internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit, scro
     val connection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val display = com.metrolist.music.utils.rememberSongEdits(metadata.id, metadata) { it } ?: metadata
     val downloadUtil = LocalDownloadUtil.current
     val download by remember(metadata.id) { downloadUtil.getDownload(metadata.id) }
         .collectAsStateWithLifecycle(initialValue = null)
@@ -43,8 +44,9 @@ internal fun SoundCloudMenu(metadata: MediaMetadata, onDismiss: () -> Unit, scro
         onGetSongIds = { listOf(metadata.id) }, onDismiss = { playlist = false })
     val scroll = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
     Column(Modifier.fillMaxWidth().then(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(metadata.title, style = MaterialTheme.typography.titleLarge)
+        Text(display.title, style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.sc_title), color = SoundCloudOrange)
+        com.metrolist.music.ui.component.SongEditAction(metadata, onDismiss)
         val downloading = download?.state in listOf(Download.STATE_QUEUED, Download.STATE_DOWNLOADING, Download.STATE_RESTARTING)
         TextButton(enabled = download?.state != Download.STATE_REMOVING, onClick = {
             if (downloading || download?.state == Download.STATE_COMPLETED) {

@@ -122,6 +122,8 @@ import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.db.entities.Song
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.models.MediaMetadata
+import com.metrolist.music.models.toMediaMetadata
+import com.metrolist.music.utils.rememberSongEdits
 import com.metrolist.music.playback.queues.LocalAlbumRadio
 import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.joinByBullet
@@ -516,17 +518,19 @@ fun SongListItem(
     val artistNameAliases = LocalArtistNameAliases.current
     val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
 
+    val edits = rememberSongEdits(song.id, song) { it.toMediaMetadata() }
     val content: @Composable () -> Unit = {
          ListItem(
-             title = rememberTranslatedSongTitle(song.song.title),
+             title = rememberTranslatedSongTitle(edits?.title ?: song.song.title),
              subtitle = {
                   badges()
                   if (subtitleOverride == null) {
                       Text(
                            text = joinByBullet(
-                               song.orderedArtists.joinToArtistString(" ${stringResource(R.string.and)} ") {
-                                   ArtistNameAliases.resolve(artistNameAliases, it.id, it.name)
-                               },
+                               edits?.artists?.joinToString { it.name }
+                                   ?: song.orderedArtists.joinToArtistString(" ${stringResource(R.string.and)} ") {
+                                       ArtistNameAliases.resolve(artistNameAliases, it.id, it.name)
+                                   },
                               makeTimeString(song.song.duration * 1000L)
                           ),
                           style = MaterialTheme.typography.bodySmall,
@@ -547,7 +551,7 @@ fun SongListItem(
              thumbnailContent = {
                  ItemThumbnail(
                      thumbnailUrl =
-                         song.song.thumbnailUrl?.let { thumbnailUrl ->
+                         (edits?.thumbnailUrl ?: song.song.thumbnailUrl)?.let { thumbnailUrl ->
                              if (song.isDownloaded) thumbnailUrl else thumbnailUrl.resize(200, 200)
                          },
                      albumIndex = albumIndex,
@@ -1180,6 +1184,7 @@ fun YouTubeListItem(
     val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
     val artistNameAliases = LocalArtistNameAliases.current
     val artistSeparator = " ${stringResource(R.string.and)} "
+    val edits = if (item is SongItem) rememberSongEdits(item.id, item) { it.toMediaMetadata() } else null
 
     val content: @Composable () -> Unit = {
         ListItem(
@@ -1187,14 +1192,14 @@ fun YouTubeListItem(
                 if (item is ArtistItem) {
                     ArtistNameAliases.resolve(artistNameAliases, item.id, item.title)
                 } else if (item is SongItem) {
-                    rememberTranslatedSongTitle(item.title)
+                    rememberTranslatedSongTitle(edits?.title ?: item.title)
                 } else {
                     item.title
                 },
             subtitle = when (item) {
                 is SongItem ->
                     joinByBullet(
-                        item.artists.joinToArtistString(artistSeparator) {
+                        edits?.artists?.joinToString { it.name } ?: item.artists.joinToArtistString(artistSeparator) {
                             ArtistNameAliases.resolve(artistNameAliases, it.id, it.name)
                         },
                         makeTimeString(item.duration?.times(1000L)),
@@ -1230,7 +1235,7 @@ fun YouTubeListItem(
             badges = badges,
             thumbnailContent = {
                 ItemThumbnail(
-                    thumbnailUrl = item.thumbnail,
+                    thumbnailUrl = edits?.thumbnailUrl ?: item.thumbnail,
                     fallbackArtwork = fallbackArtwork,
                     albumIndex = albumIndex,
                     isSelected = isSelected,

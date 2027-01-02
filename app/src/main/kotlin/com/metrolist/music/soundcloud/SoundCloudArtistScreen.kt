@@ -13,9 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -23,7 +21,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import coil3.compose.AsyncImage
 import com.metrolist.music.LocalDatabase
 import com.metrolist.music.LocalNavController
 import com.metrolist.music.LocalPlayerAwareWindowInsets
@@ -96,7 +93,7 @@ internal fun SoundCloudArtistSuggestions(artists: List<SoundCloudArtist>, onArti
     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         items(artists, key = { it.id }) { artist ->
             Column(Modifier.width(120.dp).clickable { onArtist(artist.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                AsyncImage(artist.artwork, artist.name, Modifier.size(112.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                SoundCloudAvatar(artist.artwork, artist.name, 112.dp)
                 Text(artist.name, Modifier.padding(top = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -296,7 +293,8 @@ internal fun SoundCloudArtistScreen(id: String, navController: NavController) {
             } else {
                 item(key = "artist_highlights") {
                     tracks.firstOrNull()?.let { latest ->
-                        ArtistHighlightRows(name, 0, latest.title, latest.artwork, true, !guest && connection != null,
+                        val edits = com.metrolist.music.utils.rememberSongEdits(latest.id, latest) { it.metadata() }
+                        ArtistHighlightRows(name, 0, edits?.title ?: latest.title, edits?.thumbnailUrl ?: latest.artwork, true, !guest && connection != null,
                             onLatest = { play(0, false) }, onLiked = {})
                     }
                     ArtistHighlights(name, liked, null, guest, navController)

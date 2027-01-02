@@ -71,7 +71,7 @@ import com.metrolist.music.LocalDownloadUtil
 import com.metrolist.music.LocalListenTogetherManager
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.LocalSyncUtils
-import com.metrolist.music.ui.component.RenameSongAction
+import com.metrolist.music.ui.component.SongEditAction
 import com.metrolist.music.R
 import com.metrolist.music.constants.ListItemHeight
 import com.metrolist.music.constants.ListThumbnailSize
@@ -515,7 +515,7 @@ fun SongMenu(
                 bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
             ),
     ) {
-        item { RenameSongAction(song.toMediaMetadata(), onDismiss) }
+        item { SongEditAction(song.toMediaMetadata(), onDismiss) }
         item { DownloadExtrasAction(song.id) }
         item { Mp3ExportAction(song.toMediaMetadata(), onDismiss) }
         item { Spacer(Modifier.height(12.dp)) }

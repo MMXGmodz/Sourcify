@@ -2708,11 +2708,13 @@ class MusicService :
         mediaItem?.metadata?.takeIf { com.metrolist.music.soundcloud.isSoundCloudId(it.id) }?.let { metadata ->
             soundCloudHistoryMetadata.put(metadata.id, metadata)
             scope.launch(Dispatchers.IO) {
-                com.metrolist.music.soundcloud.saveSoundCloudMetadata(database, metadata)
+                // Artist records are shared. Never write a per-song credit back to the uploader.
+                val source = com.metrolist.music.utils.SongEditStore.get(this@MusicService).original(metadata)
+                com.metrolist.music.soundcloud.saveSoundCloudMetadata(database, source)
                 try {
                     val detail = com.metrolist.music.soundcloud.SoundCloudRepository.get(this@MusicService).details(metadata.id)
                     com.metrolist.music.soundcloud.saveSoundCloudMetadata(database,
-                        com.metrolist.music.utils.SongEditStore.apply(detail.track.toPlaybackMetadata()), detail.track.artistArtwork)
+                        detail.track.toPlaybackMetadata(), detail.track.artistArtwork)
                 } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                 catch (_: Exception) { }
             }

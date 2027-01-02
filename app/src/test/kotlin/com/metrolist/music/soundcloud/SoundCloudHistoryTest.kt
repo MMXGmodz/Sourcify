@@ -21,6 +21,34 @@ import java.time.LocalDateTime
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class SoundCloudHistoryTest {
+    @Test fun personalCreditsSurviveRefreshWithoutRenamingOtherTracksByTheUploader() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val room = Room.inMemoryDatabaseBuilder(context, InternalDatabase::class.java).allowMainThreadQueries().build()
+        val database = MusicDatabase(room)
+        val edits = com.metrolist.music.utils.SongEditStore.get(context)
+        val track = SoundCloudTrack("soundcloud:84", "Original", "Uploader", 181, null,
+            artistId = "soundcloud:artist:21").metadata()
+        val second = track.copy(id = "soundcloud:85", title = "Other")
+        try {
+            saveSoundCloudMetadata(database, track)
+            saveSoundCloudMetadata(database, second)
+            edits.updateSong(database, track, "SBS", listOf("Artist One", "Artist Two"), null, null)
+            val playback = edits.resolve(track)
+            saveSoundCloudMetadata(database, edits.original(playback))
+            saveSoundCloudMetadata(database, track)
+            assertEquals("SBS", database.song(track.id).first()!!.title)
+            assertEquals(listOf("Artist One", "Artist Two"), edits.resolve(track).artists.map { it.name })
+            assertEquals("Uploader", database.song(second.id).first()!!.artists.single().name)
+            assertEquals(second, edits.resolve(second))
+            edits.updateSong(database, playback, "", emptyList(), null, null, reset = true)
+            assertEquals("Original", database.song(track.id).first()!!.title)
+            assertEquals(track, edits.resolve(track))
+        } finally {
+            edits.clear(track.id)
+            room.close()
+        }
+    }
+
     @Test fun soundCloudHistoryStatsAndLegacyArtistRepairKeepExistingListeningData() = runBlocking {
         val room = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), InternalDatabase::class.java)
             .allowMainThreadQueries().build()
